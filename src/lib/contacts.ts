@@ -1,0 +1,76 @@
+import "server-only";
+
+export type Contact = {
+  email: string;
+  first_name: string | null;
+  last_name: string | null;
+  position: string | null;
+  confidence: number;
+};
+
+type HunterEmail = {
+  value: string;
+  type: "personal" | "generic";
+  confidence: number;
+  first_name: string | null;
+  last_name: string | null;
+  position: string | null;
+  seniority: string | null;
+  department: string | null;
+};
+
+const RECRUITING = /recruit|talent|hiring|people|hr\b|human resources|acquisition/i;
+
+function rank(e: HunterEmail, jobTitle: string): number {
+  let s = e.confidence;
+  const pos = e.position ?? "";
+  if (RECRUITING.test(pos) || e.department === "hr") s += 60;
+  const jobWords = jobTitle.toLowerCase().split(/\W+/).filter((w) => w.length > 3);
+  if (jobWords.some((w) => pos.toLowerCase().includes(w))) s += 40; // same function as the role
+  if (e.department === "it" && /engineer|developer|software|data|devops/i.test(jobTitle)) s += 25;
+  if (e.seniority === "senior") s += 10;
+  if (e.seniority === "executive") s -= 10; // founders/CEOs at big companies rarely reply
+  if (e.type === "generic") s -= 80;
+  return s;
+}
+
+/** Finds the best person at a company to ask for a referral, using Hunter.io. */
+export async function findContact(company: string, domain: string | null, jobTitle: string): Promise<Contact | null> {
+  const key = process.env.HUNTER_API_KEY;
+  if (!key) throw new Error("Contact finder is not configured (HUNTER_API_KEY).");
+
+  const params = new URLSearchParams({ limit: "10", type: "personal", api_key: key });
+  if (domain) params.set("domain", domain);
+  else params.set("company", company);
+
+  const res = await fetch(`https://api.hunter.io/v2/domain-search?${params}`, { cache: "no-store" });
+  if (!res.ok) {
+    console.error("Hunter domain-search failed", res.status);
+    return null;
+  }
+  const data = (await res.json()) as { data?: { emails?: HunterEmail[] } };
+  const emails = (data.data?.emails ?? []).filter((e) => e.value && e.confidence >= 70);
+  if (!emails.length) return null;
+
+  const sorted = emails.sort((a, b) => rank(b, jobTitle) - rank(a, jobTitle));
+  for (const e of sorted.slice(0, 3)) {
+    if (await isDeliverable(e.value, key)) {
+      return {
+        email: e.value,
+        first_name: e.first_name,
+        last_name: e.last_name,
+        position: e.position,
+        confidence: e.confidence,
+      };
+    }
+  }
+  return null;
+}
+
+async function isDeliverable(email: string, key: string): Promise<boolean> {
+  const params = new URLSearchParams({ email, api_key: key });
+  const res = await fetch(`https://api.hunter.io/v2/email-verifier?${params}`, { cache: "no-store" });
+  if (!res.ok) return true; // verifier down: fall back to Hunter's confidence score
+  const data = (await res.json()) as { data?: { status?: string } };
+  return ["valid", "accept_all", "webmail"].includes(data.data?.status ?? "");
+}

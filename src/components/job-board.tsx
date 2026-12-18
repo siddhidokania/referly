@@ -1,0 +1,323 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { Application, Job } from "@/lib/types";
+import { SOURCE_LABEL, timeAgo } from "@/lib/format";
+import { ReviewDialog } from "./review-dialog";
+import { Alert, Button, Card, Input, Select, Spinner, cx } from "./ui";
+
+const REVIEW_KEY = "review_before_send";
+const REVIEW_EVENT = "review-pref";
+function subscribeReview(cb: () => void) {
+  window.addEventListener(REVIEW_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(REVIEW_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
+type ApplyState = { status: "idle" | "working" | "sent" | "draft" | "error"; message?: string; application?: Application };
+
+export function JobBoard({
+  jobs,
+  applications,
+  gmailConnected,
+  canSend,
+  limitReason,
+}: {
+  jobs: Job[];
+  applications: Application[];
+  gmailConnected: boolean;
+  canSend: boolean;
+  limitReason: string | null;
+}) {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState("all");
+  const [minScore, setMinScore] = useState(0);
+  const [open, setOpen] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Application | null>(null);
+  const [states, setStates] = useState<Record<string, ApplyState>>(() => {
+    const init: Record<string, ApplyState> = {};
+    for (const a of applications) {
+      if (a.job_id) init[a.job_id] = { status: a.status === "sent" ? "sent" : a.status === "draft" ? "draft" : "error", application: a, message: a.error ?? undefined };
+    }
+    return init;
+  });
+
+  const review = useSyncExternalStore(subscribeReview, () => localStorage.getItem(REVIEW_KEY) === "1", () => false);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    setRefreshError(null);
+    const res = await fetch("/api/jobs/refresh", { method: "POST" });
+    const data = await res.json();
+    setRefreshing(false);
+    if (!res.ok) return setRefreshError(data.error);
+    router.replace("/dashboard");
+    router.refresh();
+  }, [router]);
+
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoRan.current) return;
+    if (params.get("refresh") === "1" || jobs.length === 0) {
+      autoRan.current = true;
+      void Promise.resolve().then(refresh);
+    }
+  }, [params, jobs.length, refresh]);
+
+  const filtered = useMemo(() => {
+    const q = query.toLowerCase();
+    return jobs.filter(
+      (j) =>
+        (source === "all" || j.source === source) &&
+        j.score >= minScore &&
+        (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
+    );
+  }, [jobs, query, source, minScore]);
+
+  async function apply(job: Job) {
+    setStates((s) => ({ ...s, [job.id]: { status: "working" } }));
+    const res = await fetch("/api/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jobId: job.id, autoSend: !review }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setStates((s) => ({ ...s, [job.id]: { status: "error", message: data.error, application: data.application } }));
+      return;
+    }
+    const a = data.application as Application;
+    if (a.status === "draft") {
+      setStates((s) => ({ ...s, [job.id]: { status: "draft", application: a } }));
+      setDialog(a);
+    } else {
+      setStates((s) => ({ ...s, [job.id]: { status: "sent", application: a } }));
+      router.refresh();
+    }
+  }
+
+  const blocked = !gmailConnected || !canSend;
+
+  return (
+    <div>
+      <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Your matches</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            {jobs.length ? `${jobs.length} recent openings, best fit first.` : "We'll search as soon as your profile is ready."}
+          </p>
+        </div>
+        <Button variant="secondary" onClick={refresh} disabled={refreshing}>
+          {refreshing ? <Spinner /> : <RefreshIcon />}
+          {refreshing ? "Searching…" : "Find new jobs"}
+        </Button>
+      </div>
+
+      <div className="mb-6 space-y-3">
+        {!gmailConnected && (
+          <Alert>
+            Connect your Gmail so referral emails go from your own address.{" "}
+            <Link href="/settings#gmail" className="font-medium text-zinc-900 underline underline-offset-2">
+              Connect Gmail
+            </Link>
+          </Alert>
+        )}
+        {gmailConnected && !canSend && limitReason && (
+          <Alert>
+            {limitReason}{" "}
+            <Link href="/settings#billing" className="font-medium text-zinc-900 underline underline-offset-2">
+              Upgrade for ₹199
+            </Link>
+          </Alert>
+        )}
+        {refreshError && <Alert tone="error">{refreshError}</Alert>}
+      </div>
+
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input placeholder="Search title, company or city" value={query} onChange={(e) => setQuery(e.target.value)} className="sm:max-w-xs" />
+        <Select value={source} onChange={(e) => setSource(e.target.value)} className="sm:w-44">
+          <option value="all">All sources</option>
+          <option value="google_jobs">Google Jobs</option>
+          <option value="jsearch">Job boards</option>
+          <option value="linkedin_post">LinkedIn posts</option>
+        </Select>
+        <Select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="sm:w-40">
+          <option value={0}>Any match</option>
+          <option value={50}>50%+ match</option>
+          <option value={70}>70%+ match</option>
+        </Select>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-600 sm:ml-auto">
+          <input
+            type="checkbox"
+            checked={review}
+            onChange={(e) => {
+              localStorage.setItem(REVIEW_KEY, e.target.checked ? "1" : "0");
+              window.dispatchEvent(new Event(REVIEW_EVENT));
+            }}
+            className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
+          />
+          Review before sending
+        </label>
+      </div>
+
+      {refreshing && jobs.length === 0 ? (
+        <Card className="flex flex-col items-center px-6 py-20 text-center">
+          <Spinner />
+          <p className="mt-4 text-sm font-medium text-zinc-900">Searching job boards, Google Jobs and LinkedIn posts…</p>
+          <p className="mt-1 text-sm text-zinc-500">This takes up to a minute the first time.</p>
+        </Card>
+      ) : filtered.length === 0 ? (
+        <Card className="px-6 py-16 text-center">
+          <p className="text-sm font-medium text-zinc-900">No jobs match these filters</p>
+          <p className="mt-1 text-sm text-zinc-500">Try clearing the filters, or search again for new openings.</p>
+        </Card>
+      ) : (
+        <Card className="divide-y divide-zinc-100 overflow-hidden">
+          {filtered.map((job) => {
+            const st = states[job.id] ?? { status: "idle" };
+            const expanded = open === job.id;
+            return (
+              <div key={job.id} className="px-5 py-4">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <button className="flex min-w-0 flex-1 items-start gap-4 text-left" onClick={() => setOpen(expanded ? null : job.id)}>
+                    <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-zinc-200 bg-zinc-50 text-sm font-semibold text-zinc-700">
+                      {job.company[0]?.toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-zinc-900">{job.title}</p>
+                      <p className="mt-0.5 truncate text-sm text-zinc-500">
+                        {[job.company, job.location, job.remote && !job.location?.toLowerCase().includes("remote") ? "Remote" : null, timeAgo(job.posted_at)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      {job.score_reasons.length > 0 && (
+                        <p className="mt-1.5 truncate text-xs text-zinc-400">{job.score_reasons.join("  ·  ")}</p>
+                      )}
+                    </div>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-3 pl-14 md:pl-0">
+                    <ScoreRing score={job.score} />
+                    {job.apply_url && (
+                      <a href={job.apply_url} target="_blank" rel="noreferrer" className="text-sm text-zinc-500 hover:text-zinc-900">
+                        View
+                      </a>
+                    )}
+                    <ApplyButton state={st} disabled={blocked && !review} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
+                  </div>
+                </div>
+                {st.status === "error" && st.message && <p className="mt-3 pl-14 text-sm text-red-600">{st.message}</p>}
+                {st.status === "sent" && st.application && (
+                  <p className="mt-3 pl-14 text-sm text-zinc-500">
+                    Referral request sent to {st.application.contact_name || st.application.contact_email}
+                    {st.application.contact_position ? ` (${st.application.contact_position})` : ""}.
+                    {job.apply_url && (
+                      <>
+                        {" "}
+                        <a href={job.apply_url} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline underline-offset-2">
+                          Finish the application
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
+                {expanded && (
+                  <div className="mt-4 rounded-lg bg-zinc-50 p-4 pl-14 text-sm leading-6 text-zinc-600 md:ml-14 md:pl-4">
+                    <p className="mb-2 text-xs text-zinc-400">
+                      {SOURCE_LABEL[job.source]}
+                      {job.salary ? ` · ${job.salary}` : ""}
+                    </p>
+                    <p className="line-clamp-[10] whitespace-pre-line">{job.description || "No description available."}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+      )}
+
+      {dialog && (
+        <ReviewDialog
+          application={dialog}
+          onClose={() => setDialog(null)}
+          onSent={(a) => {
+            if (a.job_id) setStates((s) => ({ ...s, [a.job_id!]: { status: "sent", application: a } }));
+            setDialog(null);
+            router.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ApplyButton({
+  state,
+  disabled,
+  onApply,
+  onReview,
+}: {
+  state: ApplyState;
+  disabled: boolean;
+  onApply: () => void;
+  onReview: () => void;
+}) {
+  if (state.status === "sent")
+    return (
+      <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-sm font-medium text-zinc-600">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+          <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Sent
+      </span>
+    );
+  if (state.status === "draft")
+    return (
+      <Button variant="secondary" className="h-9" onClick={onReview}>
+        Review draft
+      </Button>
+    );
+  return (
+    <Button className={cx("h-9 min-w-24")} onClick={onApply} disabled={disabled || state.status === "working"}>
+      {state.status === "working" ? (
+        <>
+          <Spinner /> Applying
+        </>
+      ) : state.status === "error" ? (
+        "Retry"
+      ) : (
+        "Apply"
+      )}
+    </Button>
+  );
+}
+
+function ScoreRing({ score }: { score: number }) {
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  return (
+    <div className="relative grid h-10 w-10 place-items-center" title={`${score}% match`}>
+      <svg width="40" height="40" className="-rotate-90">
+        <circle cx="20" cy="20" r={r} fill="none" stroke="#f4f4f5" strokeWidth="3" />
+        <circle cx="20" cy="20" r={r} fill="none" stroke="#18181b" strokeWidth="3" strokeDasharray={c} strokeDashoffset={c - (c * score) / 100} strokeLinecap="round" />
+      </svg>
+      <span className="absolute text-[11px] font-semibold tabular-nums text-zinc-900">{Math.round(score)}</span>
+    </div>
+  );
+}
+
+function RefreshIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+      <path d="M4 4v5h5M20 20v-5h-5M5.6 15a7 7 0 0011.8 2.4L20 15M4 9l2.6-2.4A7 7 0 0118.4 9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
