@@ -11,4 +11,5 @@ export const SOURCE_LABEL: Record<string, string> = {
   google_jobs: "Google Jobs",
   jsearch: "Job boards",
   linkedin_post: "LinkedIn post",
+  x_post: "X post",
 };

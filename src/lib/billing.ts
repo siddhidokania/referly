@@ -35,7 +35,7 @@ export async function getUsage(supabase: SupabaseClient, userId: string): Promis
   let reason: string | null = null;
   if (!subscribed && freeLeft === 0) reason = "You've used your free applications. Upgrade to keep applying.";
   else if ((sentToday ?? 0) >= DAILY_SEND_LIMIT)
-    reason = `Daily limit of ${DAILY_SEND_LIMIT} referral emails reached. This keeps your Gmail account safe. Try again tomorrow.`;
+    reason = `Daily limit of ${DAILY_SEND_LIMIT} emails reached. This keeps your Gmail account safe. Try again tomorrow.`;
 
   return {
     sent: sent ?? 0,

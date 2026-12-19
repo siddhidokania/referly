@@ -4,7 +4,7 @@ import { getUsage, FREE_APPLICATIONS, DAILY_SEND_LIMIT } from "@/lib/billing";
 import { Alert, Card, PageHeader } from "@/components/ui";
 import { ProfileForm } from "@/components/profile-form";
 import { toValues } from "@/components/onboarding";
-import { GmailControls, UpgradeButton } from "@/components/settings-client";
+import { AlertsToggle, GmailControls, UpgradeButton } from "@/components/settings-client";
 import { SettingsResume } from "@/components/settings-resume";
 import type { Profile } from "@/lib/types";
 
@@ -43,7 +43,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <SettingsResume path={profile?.resume_path ?? null} />
       </Section>
 
-      <Section id="gmail" title="Gmail" description="Referral emails are sent from your own Gmail. We can only send, never read your inbox.">
+      <Section id="gmail" title="Gmail" description="Applications and referral emails are sent from your own Gmail. We can only send, never read your inbox.">
         <Card className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-medium text-zinc-900">{gmail ? "Connected" : "Not connected"}</p>
@@ -56,6 +56,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <Alert tone="error">Gmail connection didn&apos;t go through. Try again and allow the send permission.</Alert>
           </div>
         )}
+      </Section>
+
+      <Section id="alerts" title="Job alerts" description="We check for new jobs a few times a day and email you the best new matches.">
+        <Card className="p-6">
+          <AlertsToggle initial={profile?.alerts_enabled !== false} canEmail={Boolean(gmail)} />
+        </Card>
       </Section>
 
       <Section id="billing" title="Plan" description={`Free accounts get ${FREE_APPLICATIONS} applications. Pro is ₹199 every 2 weeks.`}>

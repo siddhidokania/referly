@@ -2,18 +2,23 @@ import "server-only";
 import { promises as dns } from "node:dns";
 import { createAdminClient } from "./supabase/admin";
 import type { Contact } from "./contacts";
+import { verifierName, verifyEmail } from "./verify-email";
 
 /**
  * Free way to find someone to ask for a referral, no Hunter needed:
  *  1. Find the company's email domain (from the job link, or one Google search, cached).
  *  2. Check the domain can receive email (MX record, free DNS lookup).
  *  3. Google-search public LinkedIn profiles of people at the company (via SerpAPI,
- *     no LinkedIn login or scraping) and pick a recruiter or someone in the same function.
- *  4. Guess their work email from the company's email pattern, found by searching for
+ *     no LinkedIn login or scraping) and pick a current employee on the team closest to
+ *     the role. Former employees and interns are skipped; recruiters are a fallback.
+ *  4. Work out their work email from the company's email pattern, found by searching for
  *     published addresses at that domain (cached), or the most common pattern.
+ *  5. If an email verification key is set (see verify-email.ts), check the address before
+ *     sending and try the next pattern or person if it would bounce. A pattern that checks
+ *     out is saved for the company, so later applies get it right first time.
  *
- * The email is a guess. It can't be confirmed for free without risking the user's Gmail
- * reputation, so the app sends to one best guess only and marks it as guessed.
+ * Without a verification key the email is a guess: the app sends to one best guess only
+ * and marks it as guessed.
  */
 
 const SERP = "https://serpapi.com/search.json";
@@ -105,6 +110,7 @@ async function acceptsEmail(domain: string): Promise<boolean> {
 type Person = { first: string; last: string; position: string | null; linkedin: string };
 
 const RECRUITING = /recruit|talent|hiring|people|\bhr\b|human resources|acquisition/i;
+const INTERN = /\b(intern|internship|trainee|student|apprentice)\b/i;
 const TOO_SENIOR = /\b(ceo|cto|cfo|coo|founder|co-founder|chairman|president|managing director)\b/i;
 
 function cleanName(s: string) {
@@ -125,8 +131,11 @@ export function parseProfile(r: Organic, company: string): Person | null {
   if (words.length < 2) return null;
   const text = `${title} ${r.snippet ?? ""}`.toLowerCase();
   const key = cacheKey(company);
-  if (!key || !text.includes(key.split(" ")[0])) return null; // must mention the company
-  const position = rest.filter((p) => !p.toLowerCase().includes(key.split(" ")[0])).join(" - ") || null;
+  const word = key.split(" ")[0];
+  if (!key || !text.includes(word)) return null; // must mention the company
+  if (leftCompany(text, word)) return null;
+  const position = rest.filter((p) => !p.toLowerCase().includes(word)).join(" - ") || null;
+  if (position && INTERN.test(position)) return null;
   return {
     first: words[0].replace(/['-]/g, "").toLowerCase(),
     last: words[words.length - 1].replace(/['-]/g, "").toLowerCase(),
@@ -135,13 +144,19 @@ export function parseProfile(r: Organic, company: string): Person | null {
   };
 }
 
+/** "Ex-Acme", "Former engineer at Acme", "Previously: Acme". Only looks near the company name. */
+export function leftCompany(text: string, companyWord: string): boolean {
+  const w = companyWord.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b(ex[- ]?|former(ly)?|previously|used to work)\\b[^.|·,;]{0,25}\\b${w}`, "i").test(text);
+}
+
 export function rankPerson(p: Person, jobTitle: string) {
   const pos = (p.position ?? "").toLowerCase();
   let s = 0;
-  if (RECRUITING.test(pos)) s += 60;
   const jobWords = jobTitle.toLowerCase().split(/\W+/).filter((w) => w.length > 3 && !["senior", "junior", "lead"].includes(w));
-  if (jobWords.some((w) => pos.includes(w))) s += 40;
-  if (/manager|lead|head/.test(pos)) s += 10;
+  if (jobWords.some((w) => pos.includes(w))) s += 60; // same team or function as the role
+  if (/manager|lead|head/.test(pos)) s += 15;
+  if (RECRUITING.test(pos)) s += 25; // can still help, but someone on the team is better
   if (TOO_SENIOR.test(pos)) s -= 40;
   if (!pos) s -= 10;
   return s;
@@ -209,6 +224,9 @@ async function detectPattern(domain: string): Promise<Pattern | null> {
 
 // ---------- Main ----------
 
+/** Most addresses checked per apply, to save verification credits. */
+const MAX_CHECKS = Number(process.env.MAX_EMAIL_CHECKS ?? 4);
+
 export function freeFinderEnabled() {
   return Boolean(process.env.SERPAPI_KEY?.trim());
 }
@@ -238,18 +256,42 @@ export async function findContactFree(job: {
   if (pattern && cached?.email_pattern !== pattern) cacheUpdate.email_pattern = pattern;
   if (Object.keys(cacheUpdate).length) await writeCache(job.company, cacheUpdate).catch(() => {});
 
-  const best = people[0];
-  // first.last is the most common corporate format when nothing better is known.
-  const local = applyPattern(pattern ?? "first.last", best.first, best.last);
-  const name = (s: string) => s[0].toUpperCase() + s.slice(1);
-  return {
+  const name = (x: string) => x[0].toUpperCase() + x.slice(1);
+  const toContact = (p: Person, local: string, verified: boolean, confidence: number): Contact => ({
     email: `${local}@${domain}`,
-    first_name: name(best.first),
-    last_name: name(best.last),
-    position: best.position,
-    confidence: pattern ? 60 : 40,
+    first_name: name(p.first),
+    last_name: name(p.last),
+    position: p.position,
+    confidence,
     source: "web_search",
-    linkedin_url: best.linkedin,
-    guessed: true,
-  };
+    linkedin_url: p.linkedin,
+    guessed: !verified,
+  });
+
+  // first.last is the most common corporate format when nothing better is known.
+  const primary: Pattern = pattern ?? "first.last";
+  if (!verifierName()) return toContact(people[0], applyPattern(primary, people[0].first, people[0].last), false, pattern ? 60 : 40);
+
+  // Check addresses before sending: best pattern for the top two people first, then other patterns.
+  const patterns = [...new Set<Pattern>([primary, "first.last", "first", "flast", "firstlast"])];
+  const candidates: { person: Person; pattern: Pattern; local: string }[] = [];
+  for (const pt of patterns) {
+    for (const person of people.slice(0, 2)) {
+      const local = applyPattern(pt, person.first, person.last);
+      if (!candidates.some((c) => c.local === local)) candidates.push({ person, pattern: pt, local });
+    }
+  }
+  for (const c of candidates.slice(0, MAX_CHECKS)) {
+    const verdict = await verifyEmail(`${c.local}@${domain}`);
+    if (verdict === "valid") {
+      if (cached?.email_pattern !== c.pattern || !pattern) await writeCache(job.company, { email_pattern: c.pattern }).catch(() => {});
+      return toContact(c.person, c.local, true, 95);
+    }
+    // The company accepts any address, so more checks can't tell us anything.
+    if (verdict === "accept_all") return toContact(c.person, c.local, false, 50);
+    // The service is down or out of credits: fall back to the best guess.
+    if (verdict === "unknown") return toContact(people[0], applyPattern(primary, people[0].first, people[0].last), false, pattern ? 60 : 40);
+  }
+  // Every address we tried would bounce. Better to ask the user than to hurt their Gmail.
+  return null;
 }

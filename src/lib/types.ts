@@ -30,9 +30,11 @@ export type Profile = {
   linkedin_url: string | null;
   portfolio_url: string | null;
   resume_url: string | null;
+  alerts_enabled?: boolean | null;
+  alerts_last_run_at?: string | null;
 };
 
-export type JobSource = "google_jobs" | "jsearch" | "linkedin_post";
+export type JobSource = "google_jobs" | "jsearch" | "linkedin_post" | "x_post";
 
 export type RawJob = {
   external_id: string;
@@ -46,6 +48,10 @@ export type RawJob = {
   apply_url: string | null;
   posted_at: string | null;
   salary: string | null;
+  /** "Send your resume to ..." address written in the post or description. Apply emails it directly. */
+  apply_email?: string | null;
+  /** Who posted the job (LinkedIn/X posts). */
+  poster_name?: string | null;
 };
 
 export type Job = RawJob & {
@@ -71,7 +77,7 @@ export type Application = {
   sent_at: string | null;
   created_at: string;
   contact_linkedin: string | null;
-  contact_source: "hunter" | "web_search" | "manual" | null;
+  contact_source: "hunter" | "web_search" | "manual" | "job_post" | null;
   email_guessed: boolean | null;
   form_status: FormStatus | null;
   form_url: string | null;

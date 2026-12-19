@@ -19,7 +19,7 @@ export default async function ApplicationsPage() {
 
   return (
     <div>
-      <PageHeader title="Applications" description={`${sent} referral request${sent === 1 ? "" : "s"} sent.`} />
+      <PageHeader title="Applications" description={`${sent} email${sent === 1 ? "" : "s"} sent.`} />
       {apps.length === 0 ? (
         <Card className="px-6 py-16 text-center">
           <p className="text-sm font-medium text-zinc-900">No applications yet</p>
@@ -51,6 +51,7 @@ export default async function ApplicationsPage() {
                     <p className="text-zinc-900">{a.contact_name || "—"}</p>
                     <p className="text-zinc-500">{a.contact_position || a.contact_email}</p>
                     {a.email_guessed && <p className="text-xs text-zinc-400">Email guessed from company format</p>}
+                    {a.contact_source === "web_search" && a.email_guessed === false && <p className="text-xs text-zinc-400">Email checked before sending</p>}
                   </td>
                   <td className="px-5 py-4">
                     <span className={cx("inline-flex rounded-md px-2 py-0.5 text-xs font-medium capitalize", STATUS[a.status])}>

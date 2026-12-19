@@ -51,13 +51,7 @@ export async function searchGoogleJobs(query: string, location: string | null): 
 
 export type SearchHit = { title: string; link: string; snippet: string; date?: string };
 
-/** Public LinkedIn hiring posts found through Google search (no LinkedIn scraping, no login). */
-export async function searchLinkedInPosts(role: string, location: string | null): Promise<SearchHit[]> {
-  const key = process.env.SERPAPI_KEY;
-  if (!key) return [];
-  const q = `site:linkedin.com/posts ("hiring" OR "we are hiring" OR "looking for") "${role}"${
-    location ? ` "${location}"` : ""
-  }`;
+async function googleSearch(q: string, key: string): Promise<SearchHit[]> {
   const params = new URLSearchParams({ engine: "google", q, tbs: "qdr:w", num: "20", api_key: key });
   const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store" });
   if (!res.ok) {
@@ -65,5 +59,28 @@ export async function searchLinkedInPosts(role: string, location: string | null)
     return [];
   }
   const data = (await res.json()) as { organic_results?: SearchHit[] };
-  return (data.organic_results ?? []).filter((r) => r.link?.includes("linkedin.com/posts"));
+  return data.organic_results ?? [];
+}
+
+/**
+ * Public hiring posts on LinkedIn and X from the last week, found through Google search
+ * (no LinkedIn or X login, no scraping behind a login). One search looks for posts that
+ * ask for resumes by email, so the user can apply to the poster directly.
+ */
+export async function searchSocialPosts(role: string, location: string | null): Promise<SearchHit[]> {
+  const key = process.env.SERPAPI_KEY;
+  if (!key) return [];
+  const loc = location ? ` "${location}"` : "";
+  const byEmail = `("send your resume" OR "share your resume" OR "share your CV" OR "send your CV" OR "drop your resume" OR "resume to" OR "CV to")`;
+  const queries = [
+    `site:linkedin.com/posts ("hiring" OR "we are hiring" OR "looking for") "${role}"${loc}`,
+    `site:linkedin.com/posts "${role}" ${byEmail}${loc}`,
+    `(site:x.com OR site:twitter.com) "hiring" "${role}"${loc}`,
+  ];
+  const results = await Promise.allSettled(queries.map((q) => googleSearch(q, key)));
+  const seen = new Set<string>();
+  return results
+    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+    .filter((r) => r.link && (/linkedin\.com\/posts\//.test(r.link) || /(^|\/\/|\.)(x|twitter)\.com\/[^/]+\/status\//.test(r.link)))
+    .filter((r) => (seen.has(r.link) ? false : (seen.add(r.link), true)));
 }

@@ -11,11 +11,12 @@ Upload your resume once. Referly shows matching jobs as cards. Swipe right or ta
 | Email/password and Google login | `src/components/auth-form.tsx`, `src/proxy.ts` |
 | Resume upload, parsed by Claude into a profile | `src/app/api/resume`, `src/lib/ai.ts` |
 | Preferences: roles, locations, current location, team size, remote | `src/components/profile-form.tsx` |
-| Job discovery: Google Jobs, JSearch, public LinkedIn hiring posts | `src/lib/jobs/` |
+| Job discovery: Google Jobs, JSearch, public LinkedIn and X hiring posts | `src/lib/jobs/` |
+| Apply by email: when a post says "send your resume to ...", Apply emails the application and resume to that address | `src/lib/jobs/posts.ts`, `src/lib/jobs/emails.ts`, `src/app/api/apply/route.ts` |
 | Ranking against the profile (title, skills, location, recency, team size) | `src/lib/jobs/rank.ts` |
 | Swipeable job cards (swipe right / tap Apply / → key; swipe left to skip) | `src/components/swipe-deck.tsx` |
 | One-click apply pipeline | `src/app/api/apply/route.ts` |
-| Free referrer finder: public LinkedIn profiles via Google search + email-pattern guess | `src/lib/referrer.ts` (Hunter used first if configured: `src/lib/contacts.ts`) |
+| Free referrer finder: current employees on the team via Google search + email format, checked before sending when a key is set | `src/lib/referrer.ts`, `src/lib/verify-email.ts` (Hunter used first if configured: `src/lib/contacts.ts`) |
 | Referral email written for the job description and resume, sent from Gmail with resume attached | `src/lib/ai.ts`, `src/lib/gmail.ts`, `src/lib/apply.ts` |
 | Google Form auto-fill and submit; prefilled link when the user must finish | `src/lib/forms.ts` |
 | "Needs your click" list and browser notifications | `src/components/actions-panel.tsx` |
@@ -23,7 +24,7 @@ Upload your resume once. Referly shows matching jobs as cards. Swipe right or ta
 | Optional "Review emails before sending" with editable draft | `src/components/review-dialog.tsx` |
 | 10 free applications, then ₹199 / 2 weeks, 25 emails/day cap | `src/lib/billing.ts`, `src/app/api/billing/` |
 
-LinkedIn and Naukri are never scraped directly. Their listings arrive through Google Jobs and JSearch, and LinkedIn hiring posts are found through Google search results.
+LinkedIn and Naukri are never scraped directly. Their listings arrive through Google Jobs and JSearch, and LinkedIn and X hiring posts are found through Google search results. For LinkedIn posts, the app also reads the public post page (no login) to get the full text, since the email address is often cut off in Google's snippet.
 
 ## Setup
 
@@ -37,7 +38,7 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before the auto-apply update? Run `supabase/update-2-auto-apply.sql` once instead.)
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".
@@ -65,10 +66,23 @@ Free by default, using `SERPAPI_KEY`. On Apply it:
 
 1. finds the company's email domain (from the job link, or one Google search),
 2. checks the domain accepts email (DNS MX lookup),
-3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a recruiter or someone in the same function (no LinkedIn login or scraping),
-4. guesses the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown).
+3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
+4. works out the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown),
+5. checks the address if an email check key is set (below).
 
-Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches. **The email is a guess and isn't verified** (free verification would need SMTP checks, which home connections and most hosts block and which can hurt your sender reputation). Referly sends to one best guess only, never several, and shows "guessed" next to it.
+Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches.
+
+**Email check (recommended).** Without it the email is a guess, and guesses can bounce. Add one of these keys (all have free credits; the first one set is used):
+
+| Key | Service |
+|---|---|
+| `BOUNCER_API_KEY` | [usebouncer.com](https://www.usebouncer.com) |
+| `EMAILABLE_API_KEY` | [emailable.com](https://emailable.com) |
+| `ZEROBOUNCE_API_KEY` | [zerobounce.net](https://www.zerobounce.net) |
+
+With a key, Referly checks the address before sending. If it would bounce, it tries the next email format, then the next person (at most `MAX_EMAIL_CHECKS`, default 4, per apply). A format that checks out is saved for that company, so later applies usually need one check. If every address would bounce, nothing is sent and you're asked for an email instead. Companies that accept every address can't be checked; those are still sent and marked as a guess.
+
+Without a key, Referly sends to one best guess only, never several, and shows "guessed" next to it.
 
 Optional: [Hunter.io](https://hunter.io) → `HUNTER_API_KEY` for verified emails. It's tried first, and the free finder is the fallback.
 
@@ -97,6 +111,16 @@ npm run dev
 
 Open http://localhost:3000.
 
+### 9. Job alerts (optional)
+
+Referly can check for new jobs on a schedule and email each user the best new matches (from their own connected Gmail to itself, so no email service is needed). Users can turn this off in Settings.
+
+1. Add `CRON_SECRET` to `.env.local` (any long random string).
+2. Something has to call `/api/cron/alerts` with the header `Authorization: Bearer <CRON_SECRET>` a few times a day:
+   - **On your own computer (Windows):** keep `npm run dev` (or `npm start`) running and schedule `npm run alerts` in Task Scheduler, for example at 9am, 1pm, 5pm and 9pm. Run it in the project folder.
+   - **When deployed:** use any free scheduler, such as cron-job.org, to call `https://your-domain/api/cron/alerts` with that header. Vercel Cron also works (it sends the same header when `CRON_SECRET` is set).
+3. Each run searches only for users who weren't searched in the last `ALERT_MIN_HOURS` (default 6), with one role and one location at a time (rotating). That's about 4 SerpAPI searches per user per run. SerpAPI's free plan is 100 searches a month, so on the free plan run it once a day for one user.
+
 ## Deploy
 
 Vercel works out of the box: import the repo, add the same environment variables, and set `NEXT_PUBLIC_APP_URL` to the production URL. Then update the Supabase, Google and Razorpay redirect/webhook URLs to that domain.
@@ -110,13 +134,12 @@ Vercel works out of the box: import the repo, add the same environment variables
 
 - **LinkedIn Easy Apply, Naukri, Indeed, Workday, Greenhouse, Lever and most careers pages** need a login, a captcha, or a real browser. Referly sends the referral email and adds the job to "Needs your click" with the link.
 - **Google Forms** are filled and submitted automatically when every required question can be answered truthfully from the profile. Forms that need a Google sign-in, have a file upload, or ask something only the user knows (salary, notice period, etc.) get a link with every known answer filled in, so the user checks it and presses Submit.
-- **Guessed emails can bounce.** Many bounces from one Gmail account can get it flagged as spam. Keep `DAILY_SEND_LIMIT` low (25 default; Gmail's own limit is about 500/day for personal accounts).
+- **Guessed emails can bounce** (set an email check key to avoid this). Many bounces from one Gmail account can get it flagged as spam. Keep `DAILY_SEND_LIMIT` low (25 default; Gmail's own limit is about 500/day for personal accounts).
 - Gmail tokens live in a table with no user-facing access; only the server reads them.
 - To rename the product, change `APP_NAME` in `src/lib/config.ts`.
 
 ## Next steps
 
-- Daily background job search and email digest (Supabase cron or Vercel cron calling `/api/jobs/refresh` per user).
 - Follow-up email a few days after no reply.
 - Browser extension to fill ATS forms (Greenhouse, Lever, Workday) in the user's own browser.
 - Bounce detection (needs the `gmail.readonly` scope, which requires Google's security review).

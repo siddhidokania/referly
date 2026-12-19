@@ -1,44 +1,33 @@
 import "server-only";
 import type { Profile, RawJob } from "../types";
-import { extractHiringPosts } from "../ai";
-import { searchGoogleJobs, searchLinkedInPosts } from "./serpapi";
+import { searchGoogleJobs } from "./serpapi";
+import { socialPostJobs } from "./posts";
+import { findEmails, pickApplyEmail } from "./emails";
 import { searchJSearch } from "./jsearch";
 import { scoreJob } from "./rank";
-import { hashId, relativeToDate } from "./util";
 
-async function linkedInJobs(role: string, location: string | null): Promise<RawJob[]> {
-  const hits = await searchLinkedInPosts(role, location);
-  if (!hits.length) return [];
-  const posts = await extractHiringPosts(hits).catch(() => []);
-  return posts
-    .filter((p) => p.is_job_opening && p.company && hits[p.index])
-    .map((p) => {
-      const hit = hits[p.index];
-      return {
-        external_id: hashId("l", hit.link),
-        source: "linkedin_post" as const,
-        title: p.role || role,
-        company: p.company,
-        company_domain: null,
-        location: p.location || location,
-        remote: p.remote,
-        description: hit.snippet,
-        apply_url: hit.link,
-        posted_at: relativeToDate(hit.date),
-        salary: null,
-      };
-    });
-}
+export type DiscoverOptions = {
+  /**
+   * A small search for scheduled alerts: one target role (rotating each run) and one
+   * location, so a daily run costs about 4 SerpAPI searches per user instead of ~15.
+   */
+  light?: boolean;
+  /** Which role to use in a light search; rotates through the user's roles. */
+  roleIndex?: number;
+};
 
 /** Finds fresh jobs for a profile across every source, then ranks and dedupes them. */
-export async function discoverJobs(profile: Profile) {
-  const roles = (profile.target_roles.length ? profile.target_roles : profile.parsed?.suggested_roles ?? []).slice(0, 3);
+export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {}) {
+  const allRoles = profile.target_roles.length ? profile.target_roles : profile.parsed?.suggested_roles ?? [];
+  const roles = opts.light && allRoles.length
+    ? [allRoles[(opts.roleIndex ?? 0) % Math.min(allRoles.length, 3)]]
+    : allRoles.slice(0, 3);
   const locations = (profile.preferred_locations.length
     ? profile.preferred_locations
     : [profile.current_location ?? ""]
   )
     .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, opts.light ? 1 : 2);
   if (!locations.length) locations.push("");
   if (!roles.length) throw new Error("Add at least one target role in your profile.");
 
@@ -48,9 +37,9 @@ export async function discoverJobs(profile: Profile) {
       const l = loc || null;
       tasks.push(searchGoogleJobs(role, l), searchJSearch(role, l));
     }
-    tasks.push(linkedInJobs(role, locations[0] || null));
+    tasks.push(socialPostJobs(role, locations[0] || null));
   }
-  if (profile.remote_ok) tasks.push(searchJSearch(`${roles[0]} remote`, null));
+  if (profile.remote_ok && !opts.light) tasks.push(searchJSearch(`${roles[0]} remote`, null));
 
   const results = await Promise.allSettled(tasks);
   const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
@@ -61,11 +50,21 @@ export async function discoverJobs(profile: Profile) {
     const key = `${job.company.toLowerCase().trim()}|${job.title.toLowerCase().trim()}`;
     const existing = byKey.get(key);
     if (!existing || (!existing.company_domain && job.company_domain) || (!existing.description && job.description)) {
-      byKey.set(key, { ...existing, ...job, company_domain: job.company_domain ?? existing?.company_domain ?? null });
+      byKey.set(key, {
+        ...existing,
+        ...job,
+        company_domain: job.company_domain ?? existing?.company_domain ?? null,
+        apply_email: job.apply_email ?? existing?.apply_email ?? null,
+        poster_name: job.poster_name ?? existing?.poster_name ?? null,
+      });
+    } else if (!existing.apply_email && job.apply_email) {
+      byKey.set(key, { ...existing, apply_email: job.apply_email, poster_name: job.poster_name ?? existing.poster_name ?? null });
     }
   }
 
   return [...byKey.values()]
+    // Job board descriptions sometimes say "email your resume to ..." too.
+    .map((job) => (job.apply_email ? job : { ...job, apply_email: pickApplyEmail(findEmails(job.description), job.company) }))
     .map((job) => ({ ...job, ...(({ score, reasons }) => ({ score, score_reasons: reasons }))(scoreJob(job, profile)) }))
     .sort((a, b) => b.score - a.score);
 }
