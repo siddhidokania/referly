@@ -23,11 +23,18 @@ export function ResumeUpload({
     setFileName(file.name);
     const form = new FormData();
     form.append("resume", file);
-    const res = await fetch("/api/resume", { method: "POST", body: form });
-    const data = await res.json();
+    let res: Response;
+    let data: { error?: string; parsed?: ParsedResume; profile?: Record<string, unknown> } = {};
+    try {
+      res = await fetch("/api/resume", { method: "POST", body: form });
+      data = await res.json().catch(() => ({}));
+    } catch {
+      setLoading(false);
+      return setError("Couldn't reach the server. Check that it's still running, then try again.");
+    }
     setLoading(false);
-    if (!res.ok) return setError(data.error ?? "Upload failed");
-    onParsed(data.parsed, data.profile);
+    if (!res.ok || !data.parsed) return setError(data.error ?? `Upload failed (server error ${res.status}). Check the terminal running the app for details.`);
+    onParsed(data.parsed, data.profile ?? {});
   }
 
   return (

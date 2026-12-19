@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorMessage } from "@/lib/errors";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, sourcesConfigured } from "@/lib/jobs";
@@ -33,6 +34,6 @@ export async function POST() {
     return NextResponse.json({ found: jobs.length });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Search failed" }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(e, "Search failed") }, { status: 500 });
   }
 }

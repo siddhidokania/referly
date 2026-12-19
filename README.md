@@ -38,7 +38,7 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`.)
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`, `supabase/update-5-grants.sql`.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".

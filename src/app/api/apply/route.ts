@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorMessage } from "@/lib/errors";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -147,7 +148,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ application: result.application });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Something went wrong" }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(e, "Something went wrong") }, { status: 500 });
   }
 }
 
