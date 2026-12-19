@@ -25,6 +25,9 @@ function subscribeReview(cb: () => void) {
 
 type ApplyState = {
   status: "idle" | "working" | "sent" | "draft" | "error" | "need_contact";
+  /** Live step while working: finding a person, writing the email, sending it. */
+  stage?: "finding" | "writing" | "sending";
+  contactLabel?: string;
   message?: string;
   application?: Application;
 };
@@ -56,7 +59,7 @@ export function JobBoard({
     const init: Record<string, ApplyState> = {};
     for (const a of applications) {
       if (!a.job_id || init[a.job_id]) continue; // newest first
-      const status = a.status === "sent" ? "sent" : !a.contact_email ? "need_contact" : a.status === "draft" ? "draft" : "error";
+      const status = a.status === "sent" ? "sent" : a.status === "working" ? (Date.now() - new Date(a.created_at).getTime() < 5 * 60_000 ? "working" : "error") : !a.contact_email ? "need_contact" : a.status === "draft" ? "draft" : "error";
       init[a.job_id] = { status, application: a, message: status === "need_contact" ? `Add the email of someone at ${a.company} to send the referral request.` : a.error ?? undefined };
     }
     return init;
@@ -119,14 +122,47 @@ export function JobBoard({
   async function apply(job: Job, manual?: ManualContact) {
     askNotificationPermission();
     setRecent((r) => [job.id, ...r.filter((id) => id !== job.id)].slice(0, 8));
-    setStates((s) => ({ ...s, [job.id]: { status: "working" } }));
-    const res = await fetch("/api/apply", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      // A typed-in contact always opens the draft first, so the user sees who it goes to.
-      body: JSON.stringify({ jobId: job.id, autoSend: !review && !manual, ...manual }),
-    });
-    const data = await res.json().catch(() => ({ error: "Something went wrong" }));
+    setStates((s) => ({ ...s, [job.id]: { status: "working", stage: "finding" } }));
+    let ok = false;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let data: any = { error: "Something went wrong" };
+    try {
+      const res = await fetch("/api/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        // A typed-in contact always opens the draft first, so the user sees who it goes to.
+        body: JSON.stringify({ jobId: job.id, autoSend: !review && !manual, ...manual }),
+      });
+      if (res.headers.get("content-type")?.includes("ndjson") && res.body) {
+        // Live progress: one JSON object per line, the last one has final: true.
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).trim();
+            buf = buf.slice(nl + 1);
+            if (!line) continue;
+            const ev = JSON.parse(line);
+            if (ev.final) {
+              data = ev;
+              ok = ev.httpStatus >= 200 && ev.httpStatus < 300;
+            } else if (ev.stage) {
+              setStates((s) => ({ ...s, [job.id]: { status: "working", stage: ev.stage, contactLabel: ev.contact ?? s[job.id]?.contactLabel } }));
+            }
+          }
+        }
+      } else {
+        ok = res.ok;
+        data = await res.json().catch(() => ({ error: `Something went wrong (server error ${res.status})` }));
+      }
+    } catch {
+      data = { error: "Couldn't reach the server. Check that it's still running, then try again." };
+    }
     const app = data.application as Application | undefined;
     if (app?.form_status === "needs_click" && !app.action_done) {
       setActions((list) => [app, ...list.filter((x) => x.id !== app.id)]);
@@ -134,7 +170,7 @@ export function JobBoard({
     } else if (app?.form_status === "submitted") {
       notify(`Applied: ${job.title}`, app.form_note ?? "Application form submitted.");
     }
-    if (!res.ok) {
+    if (!ok) {
       const status = data.code === "need_contact" ? "need_contact" : "error";
       setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: app } }));
       return;
@@ -256,7 +292,12 @@ export function JobBoard({
           />
           {recentJobs.length > 0 && (
             <Card className="divide-y divide-zinc-100">
-              <p className="px-5 py-3 text-xs font-medium uppercase tracking-wide text-zinc-400">Just applied</p>
+              <div className="flex items-center justify-between px-5 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-zinc-400">Applied just now</p>
+                <Link href="/applications" className="text-xs text-zinc-500 hover:text-zinc-900">
+                  All applications →
+                </Link>
+              </div>
               {recentJobs.map((job) => {
                 const st = states[job.id] ?? { status: "idle" };
                 return (
@@ -378,14 +419,7 @@ function notify(title: string, body: string) {
 
 function StatusLine({ state, job }: { state: ApplyState; job: Job }) {
   const a = state.application;
-  if (state.status === "working")
-    return (
-      <p className="mt-2 text-sm text-zinc-500">
-        {job.apply_email
-          ? `Writing your application to ${job.poster_name || "the person who posted this job"}…`
-          : `Finding someone at ${job.company}, writing your email and checking the application form…`}
-      </p>
-    );
+  if (state.status === "working") return <ProgressSteps state={state} job={job} />;
   const lines: React.ReactNode[] = [];
   if (state.status === "sent" && a) {
     lines.push(
@@ -421,6 +455,44 @@ function StatusLine({ state, job }: { state: ApplyState; job: Job }) {
       {lines.map((l, i) => (
         <p key={i}>{l}</p>
       ))}
+    </div>
+  );
+}
+
+const STEPS = [
+  { id: "finding", label: "Finding a person" },
+  { id: "writing", label: "Writing email" },
+  { id: "sending", label: "Sending" },
+] as const;
+
+/** Finding a person → Writing email → Sending, with the current step highlighted. */
+function ProgressSteps({ state, job }: { state: ApplyState; job: Job }) {
+  const current = STEPS.findIndex((s) => s.id === (state.stage ?? "finding"));
+  const detail =
+    state.stage === "sending"
+      ? "Sending from your Gmail…"
+      : state.stage === "writing"
+        ? `Writing your email${state.contactLabel ? ` to ${state.contactLabel}` : ""}…`
+        : `Looking for someone at ${job.company} and checking the application page…`;
+  return (
+    <div className="mt-2">
+      <ol className="flex flex-wrap items-center gap-2 text-xs">
+        {STEPS.map((s, i) => (
+          <li key={s.id} className="flex items-center gap-2">
+            <span
+              className={cx(
+                "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5",
+                i < current ? "bg-zinc-100 text-zinc-500" : i === current ? "bg-zinc-900 text-white" : "border border-zinc-200 text-zinc-400",
+              )}
+            >
+              {i === current && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />}
+              {s.label}
+            </span>
+            {i < STEPS.length - 1 && <span className="text-zinc-300">→</span>}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-1.5 text-sm text-zinc-500">{detail}</p>
     </div>
   );
 }

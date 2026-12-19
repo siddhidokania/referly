@@ -50,18 +50,43 @@ export async function POST(req: Request) {
 
   const { data: existing } = await supabase
     .from("applications")
-    .select("id, status, form_status")
+    .select("id, status, form_status, created_at")
     .eq("job_id", jobId)
-    .in("status", ["sent", "draft", "failed"])
+    .in("status", ["sent", "draft", "failed", "working"])
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (existing?.status === "sent") {
     return NextResponse.json({ error: "You already applied to this job." }, { status: 409 });
   }
+  if (existing?.status === "working" && Date.now() - new Date(existing.created_at).getTime() < 3 * 60_000) {
+    return NextResponse.json({ error: "Already applying to this job. Give it a moment." }, { status: 409 });
+  }
 
+  type Stage = "finding" | "writing" | "sending";
+  type Result = { status: number; body: Record<string, unknown> };
+  const run = async (emit: (stage: Stage, extra?: Record<string, unknown>) => void): Promise<Result> => {
   const admin = createAdminClient();
+  let appId: string | null = existing?.id ?? null;
   try {
+    // Show the job under "In progress" on the Applications page straight away.
+    const placeholder = {
+      user_id: user.id,
+      job_id: job.id,
+      job_title: job.title,
+      company: job.company,
+      apply_url: job.apply_url,
+      status: "working",
+      error: null,
+    };
+    if (appId) {
+      await admin.from("applications").update(placeholder).eq("id", appId);
+    } else {
+      const { data: created, error: createError } = await admin.from("applications").insert(placeholder).select("id").single();
+      if (createError) throw createError;
+      appId = created.id as string;
+    }
+    emit(job.apply_email && !contactEmail ? "writing" : "finding");
     // The post itself names where to send the resume: apply there, like a person would.
     const direct = !contactEmail && job.apply_email ? postContact(job.apply_email, job.poster_name ?? null) : null;
 
@@ -83,6 +108,7 @@ export async function POST(req: Request) {
       loadResumeAttachment(profile.resume_path, profile.full_name),
     ]);
 
+    if (contact) emit("writing", { contact: contact.first_name ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : contact.email });
     const emailInput = contact
       ? {
           profile,
@@ -115,27 +141,26 @@ export async function POST(req: Request) {
       error: null,
       ...(form ? { form_status: form.status, form_url: form.url, form_note: form.note, action_done: form.status !== "needs_click" } : {}),
     };
-    const { data: application, error } = existing
-      ? await admin.from("applications").update(row).eq("id", existing.id).select().single()
-      : await admin.from("applications").insert(row).select().single();
+    const { data: application, error } = await admin.from("applications").update(row).eq("id", appId).select().single();
     if (error) throw error;
 
     if (!contact || !email) {
-      return NextResponse.json(
-        {
+      return {
+        status: 404,
+        body: {
           error: !freeFinderEnabled() && !hunterEnabled()
             ? `Add the email of someone at ${job.company} to ask for a referral (set SERPAPI_KEY to find people automatically).`
             : `We couldn't find anyone at ${job.company} to email. Add someone's email to send the referral request.`,
           code: "need_contact",
           application,
         },
-        { status: 404 },
-      );
+      };
     }
 
     // A typed-in contact always opens the draft first, so the user sees who it goes to.
-    if (!autoSend || contactEmail) return NextResponse.json({ application });
+    if (!autoSend || contactEmail) return { status: 200, body: { application } };
 
+    emit("sending");
     const result = await sendApplication({
       userId: user.id,
       applicationId: application.id,
@@ -145,12 +170,27 @@ export async function POST(req: Request) {
       body: email.body,
       attachment,
     });
-    if (!result.ok) return NextResponse.json({ error: result.error, application: result.application }, { status: 502 });
-    return NextResponse.json({ application: result.application });
+    if (!result.ok) return { status: 502, body: { error: result.error, application: result.application } };
+    return { status: 200, body: { application: result.application } };
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: errorMessage(e, "Something went wrong") }, { status: 500 });
+    const message = errorMessage(e, "Something went wrong");
+    if (appId) await admin.from("applications").update({ status: "failed", error: message }).eq("id", appId);
+    return { status: 500, body: { error: message } };
   }
+  };
+
+  // Stream progress as NDJSON so the board can show "Finding a person, writing the email, sending" live.
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (obj: Record<string, unknown>) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      const result = await run((stage, extra) => send({ stage, ...extra }));
+      send({ final: true, httpStatus: result.status, ...result.body });
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
 }
 
 function postContact(email: string, posterName: string | null): Contact {
