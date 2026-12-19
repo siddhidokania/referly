@@ -390,7 +390,7 @@ function StatusLine({ state, job }: { state: ApplyState; job: Job }) {
   if (state.status === "sent" && a) {
     lines.push(
       <span key="sent">
-        {a.contact_source === "job_post" ? "Application emailed to" : "Referral request sent to"} {a.contact_name || a.contact_email}
+        {a.contact_source === "job_post" || a.contact_position?.toLowerCase().includes("inbox") ? "Application emailed to" : "Referral request sent to"} {a.contact_name || a.contact_email}
         {a.contact_position ? ` (${a.contact_position})` : ""}
         {a.contact_linkedin && (
           <>

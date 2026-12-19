@@ -64,11 +64,12 @@ One of the two is enough to start; both give the best coverage.
 
 Free by default, using `SERPAPI_KEY`. On Apply it:
 
-1. finds the company's email domain (from the job link, or one Google search),
+1. cleans up the company name ("Acme Careers Pvt. Ltd." → "Acme") and finds its email domain (from the job link, or one Google search; only a domain that matches the company name is accepted),
 2. checks the domain accepts email (DNS MX lookup),
 3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
 4. works out the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown),
-5. checks the address if an email check key is set (below).
+5. checks the address if an email check key is set (below),
+6. also reads the company's own website (home, careers, contact and about pages) and Google results for published addresses. If no person is found, or every guess would bounce, it sends an application to the company's careers/HR inbox (or hello@/info@) instead.
 
 Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches.
 

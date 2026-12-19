@@ -92,7 +92,7 @@ export async function POST(req: Request) {
         }
       : null;
     const email = emailInput
-      ? contact?.source === "job_post"
+      ? contact?.source === "job_post" || contact?.inbox
         ? await writeApplicationEmail(emailInput)
         : await writeReferralEmail(emailInput)
       : null;
