@@ -31,7 +31,18 @@ export async function POST() {
         );
       if (error) throw error;
     }
-    return NextResponse.json({ found: jobs.length });
+    if (!jobs.length) {
+      return NextResponse.json(
+        {
+          error: jobs.warnings.length
+            ? `No jobs found because the job search failed: ${jobs.warnings.join(" · ")}`
+            : "No jobs found for your roles this week. Try broader role names (e.g. Software Engineer) or add a preferred location like Bengaluru or Remote.",
+          found: 0,
+        },
+        { status: jobs.warnings.length ? 502 : 200 },
+      );
+    }
+    return NextResponse.json({ found: jobs.length, warnings: jobs.warnings });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: errorMessage(e, "Search failed") }, { status: 500 });

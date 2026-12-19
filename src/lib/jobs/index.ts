@@ -43,6 +43,12 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
 
   const results = await Promise.allSettled(tasks);
   const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  // One message per failing source, so the user can see why a search came back empty.
+  const warnings = [
+    ...new Set(
+      results.flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [])),
+    ),
+  ];
 
   // Dedupe the same job seen on several sources (same company + title).
   const byKey = new Map<string, RawJob>();
@@ -62,11 +68,12 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
     }
   }
 
-  return [...byKey.values()]
+  const jobs = [...byKey.values()]
     // Job board descriptions sometimes say "email your resume to ..." too.
     .map((job) => (job.apply_email ? job : { ...job, apply_email: pickApplyEmail(findEmails(job.description), job.company) }))
     .map((job) => ({ ...job, ...(({ score, reasons }) => ({ score, score_reasons: reasons }))(scoreJob(job, profile)) }))
     .sort((a, b) => b.score - a.score);
+  return Object.assign(jobs, { warnings });
 }
 
 export function sourcesConfigured() {

@@ -87,7 +87,7 @@ async function enrich(hits: SearchHit[]): Promise<(SearchHit & { text: string })
 
 /** Hiring posts for one role from LinkedIn and X, with the recruiter's email when the post gives one. */
 export async function socialPostJobs(role: string, location: string | null): Promise<RawJob[]> {
-  const raw = await searchSocialPosts(role, location);
+  const raw = await searchSocialPosts(role, location); // throws only if every search failed
   if (!raw.length) return [];
   const hits = await enrich(raw.slice(0, 30));
   const posts = await extractHiringPosts(hits.map((h) => ({ title: h.title, snippet: h.text, link: h.link }))).catch(() => []);

@@ -26,10 +26,7 @@ export async function searchGoogleJobs(query: string, location: string | null): 
   });
   if (location) params.set("location", location);
   const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store" });
-  if (!res.ok) {
-    console.error("SerpAPI google_jobs failed", res.status, await res.text().catch(() => ""));
-    return [];
-  }
+  if (!res.ok) throw new Error(await serpError("Google Jobs (SerpAPI)", res));
   const data = (await res.json()) as { jobs_results?: GoogleJob[] };
   return (data.jobs_results ?? []).map((j) => {
     const apply = j.apply_options?.[0]?.link ?? j.share_link ?? null;
@@ -49,15 +46,25 @@ export async function searchGoogleJobs(query: string, location: string | null): 
   });
 }
 
+/** SerpAPI explains failures in JSON: {"error": "Invalid API key..."} or "run out of searches". */
+async function serpError(what: string, res: Response): Promise<string> {
+  const body = await res.text().catch(() => "");
+  let reason = body.slice(0, 200);
+  try {
+    reason = (JSON.parse(body) as { error?: string }).error ?? reason;
+  } catch {
+    // not JSON
+  }
+  console.error(what, "failed", res.status, reason);
+  return `${what} failed (${res.status}${reason ? `: ${reason}` : ""})`;
+}
+
 export type SearchHit = { title: string; link: string; snippet: string; date?: string };
 
 async function googleSearch(q: string, key: string): Promise<SearchHit[]> {
   const params = new URLSearchParams({ engine: "google", q, tbs: "qdr:w", num: "20", api_key: key });
   const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store" });
-  if (!res.ok) {
-    console.error("SerpAPI google failed", res.status);
-    return [];
-  }
+  if (!res.ok) throw new Error(await serpError("Google search (SerpAPI)", res));
   const data = (await res.json()) as { organic_results?: SearchHit[] };
   return data.organic_results ?? [];
 }
@@ -78,6 +85,8 @@ export async function searchSocialPosts(role: string, location: string | null): 
     `(site:x.com OR site:twitter.com) "hiring" "${role}"${loc}`,
   ];
   const results = await Promise.allSettled(queries.map((q) => googleSearch(q, key)));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed && results.every((r) => r.status === "rejected")) throw failed.reason;
   const seen = new Set<string>();
   return results
     .flatMap((r) => (r.status === "fulfilled" ? r.value : []))

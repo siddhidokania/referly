@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
+import { errorMessage } from "@/lib/errors";
 
 const Prefs = z.object({
   full_name: z.string().max(120),
@@ -57,6 +58,6 @@ export async function POST(req: Request) {
       updated_at: new Date().toISOString(),
     })
     .eq("id", user.id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

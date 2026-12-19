@@ -43,7 +43,9 @@ export function ProfileForm({
     e.preventDefault();
     setSaving(true);
     setMsg(null);
-    const res = await fetch("/api/profile", {
+    let res: Response;
+    try {
+      res = await fetch("/api/profile", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -60,11 +62,15 @@ export function ProfileForm({
         portfolio_url: v.portfolio_url.trim(),
         resume_url: v.resume_url.trim(),
       }),
-    });
-    const data = await res.json();
+      });
+    } catch {
+      setSaving(false);
+      return setMsg({ tone: "error", text: "Couldn't reach the server. Check that it's still running, then try again." });
+    }
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
     setSaving(false);
-    if (!res.ok) return setMsg({ tone: "error", text: data.error });
-    setMsg({ tone: "neutral", text: "Saved." });
+    if (!res.ok) return setMsg({ tone: "error", text: data.error ?? `Couldn't save (server error ${res.status}).` });
+    setMsg({ tone: "neutral", text: onSaved ? "Saved. Finding your jobs…" : "Saved." });
     onSaved?.();
   }
 
