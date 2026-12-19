@@ -3,6 +3,8 @@ import type { Profile, RawJob } from "../types";
 import { searchGoogleJobs } from "./serpapi";
 import { socialPostJobs } from "./posts";
 import { findEmails, pickApplyEmail } from "./emails";
+import { experienceFits } from "../experience";
+import { profileLevel } from "../profile-values";
 import { searchJSearch } from "./jsearch";
 import { scoreJob } from "./rank";
 
@@ -31,15 +33,20 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
   if (!locations.length) locations.push("");
   if (!roles.length) throw new Error("Add at least one target role in your profile.");
 
+  // Ask the job sources for roles at the user's level, then drop anything that asks for more experience.
+  const level = profileLevel(profile);
+  const boardQuery = (role: string) =>
+    level === "student" ? `${role} internship` : level === "fresher" || level === "0-1" ? `${role} fresher` : role;
+
   const tasks: Promise<RawJob[]>[] = [];
   for (const role of roles) {
     for (const loc of locations) {
       const l = loc || null;
-      tasks.push(searchGoogleJobs(role, l), searchJSearch(role, l));
+      tasks.push(searchGoogleJobs(boardQuery(role), l), searchJSearch(role, l, level));
     }
     tasks.push(socialPostJobs(role, locations[0] || null));
   }
-  if (profile.remote_ok && !opts.light) tasks.push(searchJSearch(`${roles[0]} remote`, null));
+  if (profile.remote_ok && !opts.light) tasks.push(searchJSearch(`${roles[0]} remote`, null, level));
 
   const results = await Promise.allSettled(tasks);
   const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
@@ -69,6 +76,7 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
   }
 
   const jobs = [...byKey.values()]
+    .filter((job) => experienceFits(job, level))
     // Job board descriptions sometimes say "email your resume to ..." too.
     .map((job) => (job.apply_email ? job : { ...job, apply_email: pickApplyEmail(findEmails(job.description), job.company) }))
     .map((job) => ({ ...job, ...(({ score, reasons }) => ({ score, score_reasons: reasons }))(scoreJob(job, profile)) }))

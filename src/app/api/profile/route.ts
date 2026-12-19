@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/errors";
 import { getProfile, saveProfile } from "@/lib/profile";
+import { LEVEL_IDS, levelInfo } from "@/lib/experience";
 
 const Prefs = z.object({
   full_name: z.string().max(120),
@@ -14,6 +15,7 @@ const Prefs = z.object({
   remote_ok: z.boolean(),
   skills: z.array(z.string().max(60)).max(40).optional(),
   experience_years: z.number().min(0).max(60).nullable().optional(),
+  experience_level: z.enum(LEVEL_IDS).optional(),
   linkedin_url: z.union([z.url().max(300), z.literal("")]).optional(),
   portfolio_url: z.union([z.url().max(300), z.literal("")]).optional(),
   resume_url: z.union([z.url().max(500), z.literal("")]).optional(),
@@ -27,21 +29,25 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Check the form and try again (links must start with https://)." }, { status: 400 });
 
   const clean = (a: string[]) => [...new Set(a.map((s) => s.trim()).filter(Boolean))];
-  const { skills, experience_years, linkedin_url, portfolio_url, resume_url, ...prefs } = parsed.data;
+  const { skills, experience_level, linkedin_url, portfolio_url, resume_url, ...prefs } = parsed.data;
   const links: Record<string, string | null> = {};
   if (linkedin_url !== undefined) links.linkedin_url = linkedin_url || null;
   if (portfolio_url !== undefined) links.portfolio_url = portfolio_url || null;
   if (resume_url !== undefined) links.resume_url = resume_url || null;
 
-  // Skills and years live in the parsed resume too (used for matching and emails), so keep both in sync.
+  // The level decides the years used for matching and emails.
+  const experience_years = experience_level ? levelInfo(experience_level).years : parsed.data.experience_years;
+
+  // Skills, years and level live in the parsed resume too (used for matching and emails), so keep both in sync.
   const extra: Record<string, unknown> = {};
-  if (skills !== undefined || experience_years !== undefined) {
+  if (skills !== undefined || experience_years !== undefined || experience_level !== undefined) {
     const current = await getProfile(user.id).catch(() => null);
     if (current?.parsed) {
       extra.parsed = {
         ...current.parsed,
         ...(skills !== undefined ? { skills: clean(skills) } : {}),
         ...(experience_years != null ? { total_experience_years: experience_years } : {}),
+        ...(experience_level ? { experience_level } : {}),
       };
     }
     if (experience_years !== undefined) extra.experience_years = experience_years;

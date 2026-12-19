@@ -4,6 +4,8 @@ import { errorMessage } from "@/lib/errors";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, sourcesConfigured } from "@/lib/jobs";
+import { experienceFits } from "@/lib/experience";
+import { profileLevel } from "@/lib/profile-values";
 
 export const maxDuration = 60;
 
@@ -20,9 +22,15 @@ export async function POST() {
   if (!profile?.parsed) return NextResponse.json({ error: "Upload your resume first." }, { status: 400 });
 
   try {
+    // Jobs found before the user set (or changed) their experience level: hide the ones they can't get.
+    const admin = createAdminClient();
+    const level = profileLevel(profile);
+    const { data: existing } = await admin.from("jobs").select("id, title, description").eq("user_id", user.id).eq("hidden", false).limit(1000);
+    const misfits = (existing ?? []).filter((j) => !experienceFits(j, level)).map((j) => j.id as string);
+    if (misfits.length) await admin.from("jobs").update({ hidden: true }).eq("user_id", user.id).in("id", misfits);
+
     const jobs = await discoverJobs(profile);
     if (jobs.length) {
-      const admin = createAdminClient();
       const { error } = await admin
         .from("jobs")
         .upsert(

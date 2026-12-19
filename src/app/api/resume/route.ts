@@ -70,7 +70,8 @@ export async function POST(req: Request) {
       email: current?.email ?? user.email,
       resume_path: path,
       resume_text: text,
-      parsed,
+      // Keep the experience level the user picked; a new resume shouldn't reset it.
+      parsed: current?.parsed?.experience_level ? { ...parsed, experience_level: current.parsed.experience_level } : parsed,
       full_name: current?.full_name || parsed.full_name,
       phone: current?.phone || parsed.phone,
       current_location: current?.current_location || parsed.location || null,

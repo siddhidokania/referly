@@ -193,9 +193,9 @@ export function JobBoard({
         {!gmailConnected && (
           <Alert>
             Connect your Gmail so applications and referral emails go from your own address.{" "}
-            <Link href="/settings#gmail" className="font-medium text-zinc-900 underline underline-offset-2">
+            <a href="/api/gmail/connect" className="font-medium text-zinc-900 underline underline-offset-2">
               Connect Gmail
-            </Link>
+            </a>
           </Alert>
         )}
         {gmailConnected && !canSend && limitReason && (
@@ -249,7 +249,8 @@ export function JobBoard({
           <SwipeDeck
             jobs={deck}
             disabled={blocked && !review}
-            disabledReason={!gmailConnected ? "Connect Gmail in Settings to apply." : limitReason}
+            disabledReason={!gmailConnected ? "Connect your Gmail to apply. Emails are sent from your own address." : limitReason}
+            connectGmail={!gmailConnected && !review}
             onApply={(job) => apply(job)}
             onSkip={skip}
           />
@@ -265,7 +266,7 @@ export function JobBoard({
                         <p className="truncate text-sm font-medium text-zinc-900">{job.title}</p>
                         <p className="truncate text-sm text-zinc-500">{job.company}</p>
                       </div>
-                      <ApplyButton state={st} disabled={blocked && !review} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
+                      <ApplyButton state={st} disabled={blocked && !review} connectGmail={!gmailConnected && !review} reason={limitReason} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
                     </div>
                     <StatusLine state={st} job={job} />
                     {st.status === "need_contact" && (
@@ -319,7 +320,7 @@ export function JobBoard({
                         View
                       </a>
                     )}
-                    <ApplyButton state={st} disabled={blocked && !review} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
+                    <ApplyButton state={st} disabled={blocked && !review} connectGmail={!gmailConnected && !review} reason={limitReason} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
                   </div>
                 </div>
                 <div className="pl-14">
@@ -429,12 +430,26 @@ function ApplyButton({
   disabled,
   onApply,
   onReview,
+  connectGmail,
+  reason,
 }: {
   state: ApplyState;
   disabled: boolean;
   onApply: () => void;
   onReview: () => void;
+  connectGmail?: boolean;
+  reason?: string | null;
 }) {
+  if (connectGmail && (state.status === "idle" || state.status === "error"))
+    return (
+      <a
+        href="/api/gmail/connect"
+        title="Connect your Gmail to apply"
+        className="inline-flex h-9 items-center rounded-lg border border-zinc-200 bg-white px-3 text-sm font-medium text-zinc-900 hover:border-zinc-300"
+      >
+        Connect Gmail
+      </a>
+    );
   if (state.status === "sent")
     return (
       <span className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-zinc-100 px-3 text-sm font-medium text-zinc-600">
@@ -457,7 +472,7 @@ function ApplyButton({
       </Button>
     );
   return (
-    <Button className={cx("h-9 min-w-24")} onClick={onApply} disabled={disabled || state.status === "working"}>
+    <Button className={cx("h-9 min-w-24")} onClick={onApply} disabled={disabled || state.status === "working"} title={disabled && reason ? reason : undefined}>
       {state.status === "working" ? (
         <>
           <Spinner /> Applying

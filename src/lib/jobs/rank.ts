@@ -1,4 +1,6 @@
 import type { Profile, RawJob } from "../types";
+import { isEarlyCareer, isInternship, requiredYears } from "../experience";
+import { profileLevel } from "../profile-values";
 
 const STOP = new Set(["and", "or", "the", "a", "of", "for", "in", "to", "with", "at", "-", "&", "/", "i", "ii", "iii"]);
 const tokens = (s: string) =>
@@ -72,6 +74,19 @@ export function scoreJob(job: RawJob, profile: Profile): { score: number; reason
   if (pref && pref !== "any" && TEAM_HINTS[pref]?.test(job.description ?? "")) {
     score += 5;
     reasons.push("Team size fits");
+  }
+
+  // Experience: up to 10 when the job clearly fits the user's level.
+  const level = profileLevel(profile);
+  const need = requiredYears(job);
+  if (level === "student" && isInternship(job.title)) {
+    score += 10;
+    reasons.push("Internship");
+  } else if (isEarlyCareer(level) && need === 0) {
+    score += 10;
+    reasons.push("Open to freshers");
+  } else if (need !== null && !isEarlyCareer(level)) {
+    score += 6;
   }
 
   return { score: Math.min(100, score), reasons };
