@@ -6,8 +6,9 @@ export function templateReferralEmail(input: {
   profile: Profile;
   job: Pick<Job, "title" | "company" | "description" | "apply_url" | "location">;
   contact: { first_name: string | null; position: string | null };
+  resumeAttached?: boolean;
 }): { subject: string; body: string } {
-  const { profile, job, contact } = input;
+  const { profile, job, contact, resumeAttached } = input;
   const p = profile.parsed;
   const name = profile.full_name || p?.full_name || "";
   const phone = profile.phone || p?.phone || "";
@@ -43,7 +44,7 @@ export function templateReferralEmail(input: {
     "",
     `I came across the ${job.title} opening at ${job.company}${job.location ? ` (${job.location})` : ""} and I'm very interested in it. ${fit}`,
     "",
-    `Would you be open to referring me for this role, or pointing me to the right person on the team? I can share my resume and any other details you need.`,
+    `Would you be open to referring me for this role, or pointing me to the right person on the team? ${resumeAttached ? "I've attached my resume, and I'm happy to share" : "I can share my resume and"} any other details you need.`,
     job.apply_url ? `\nHere's the job link: ${job.apply_url}` : "",
     "",
     "Thank you for your time.",

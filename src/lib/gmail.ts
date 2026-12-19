@@ -90,28 +90,54 @@ function encodeHeader(value: string) {
   return /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`;
 }
 
-/** Sends a plain-text email from the user's own Gmail account. */
+export type Attachment = { filename: string; contentType: string; data: Buffer };
+
+const wrap76 = (b64: string) => b64.replace(/.{1,76}/g, "$&\r\n").trimEnd();
+
+/** Sends a plain-text email (optionally with attachments) from the user's own Gmail account. */
 export async function sendGmail(opts: {
   userId: string;
   fromName: string;
   to: string;
   subject: string;
   body: string;
+  attachments?: Attachment[];
 }): Promise<string> {
   const { token, email } = await getAccessToken(opts.userId);
   const from = email ? `${encodeHeader(opts.fromName)} <${email}>` : undefined;
-  const mime = [
+  const headers = [
     from ? `From: ${from}` : null,
     `To: ${opts.to}`,
     `Subject: ${encodeHeader(opts.subject)}`,
     "MIME-Version: 1.0",
+  ].filter((l): l is string => l !== null);
+  const textPart = [
     'Content-Type: text/plain; charset="UTF-8"',
     "Content-Transfer-Encoding: base64",
     "",
-    Buffer.from(opts.body).toString("base64"),
-  ]
-    .filter((l) => l !== null)
-    .join("\r\n");
+    wrap76(Buffer.from(opts.body).toString("base64")),
+  ];
+
+  let mime: string;
+  if (!opts.attachments?.length) {
+    mime = [...headers, ...textPart].join("\r\n");
+  } else {
+    const boundary = `referly_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+    const parts = [
+      [`--${boundary}`, ...textPart].join("\r\n"),
+      ...opts.attachments.map((a) =>
+        [
+          `--${boundary}`,
+          `Content-Type: ${a.contentType}; name="${a.filename}"`,
+          `Content-Disposition: attachment; filename="${a.filename}"`,
+          "Content-Transfer-Encoding: base64",
+          "",
+          wrap76(a.data.toString("base64")),
+        ].join("\r\n"),
+      ),
+    ];
+    mime = [...headers, `Content-Type: multipart/mixed; boundary="${boundary}"`, "", ...parts, `--${boundary}--`].join("\r\n");
+  }
 
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",

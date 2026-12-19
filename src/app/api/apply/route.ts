@@ -3,9 +3,11 @@ import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findContact, hunterEnabled, type Contact } from "@/lib/contacts";
+import { freeFinderEnabled } from "@/lib/referrer";
 import { writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
-import { sendApplication } from "@/lib/apply";
+import { loadResumeAttachment, resumeSignedLink, sendApplication } from "@/lib/apply";
+import { handleApplicationForm, type FormResult } from "@/lib/forms";
 import type { Job, Profile } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -13,15 +15,17 @@ export const maxDuration = 60;
 const Body = z.object({
   jobId: z.string().uuid(),
   autoSend: z.boolean().default(true),
-  // Typed by the user when Hunter isn't set up or couldn't find anyone.
+  // Typed by the user when no one could be found automatically.
   contactEmail: z.string().trim().email().max(200).optional(),
   contactName: z.string().trim().max(120).optional(),
   contactPosition: z.string().trim().max(120).optional(),
 });
 
 /**
- * One-click apply: find a person at the company, write a referral email,
- * and (unless the user wants to review first) send it from their Gmail.
+ * One-click apply. In parallel:
+ *  - find a person at the company, write a referral email for this job and resume,
+ *    and send it from the user's Gmail with the resume attached (unless they turned on review);
+ *  - fill the job's Google Form if it has one, or flag the application page as "needs your click".
  */
 export async function POST(req: Request) {
   const { supabase, user } = await getUser();
@@ -42,66 +46,79 @@ export async function POST(req: Request) {
 
   const { data: existing } = await supabase
     .from("applications")
-    .select("id, status")
+    .select("id, status, form_status")
     .eq("job_id", jobId)
-    .in("status", ["sent", "draft"])
+    .in("status", ["sent", "draft", "failed"])
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
   if (existing?.status === "sent") {
     return NextResponse.json({ error: "You already sent a referral request for this job." }, { status: 409 });
   }
 
+  const admin = createAdminClient();
   try {
-    let contact: Contact | null = null;
-    if (contactEmail) {
-      const [first, ...rest] = (contactName ?? "").split(/\s+/).filter(Boolean);
-      contact = {
-        email: contactEmail,
-        first_name: first ?? null,
-        last_name: rest.join(" ") || null,
-        position: contactPosition || null,
-        confidence: 100,
-      };
-    } else {
-      contact = await findContact(job.company, job.company_domain, job.title);
-    }
-    if (!contact) {
-      return NextResponse.json(
-        {
-          error: hunterEnabled()
-            ? `We couldn't find a verified email for someone at ${job.company}. Add one yourself to continue.`
-            : `Add the email of someone at ${job.company} to ask for a referral.`,
-          code: "need_contact",
-        },
-        { status: 404 },
-      );
-    }
+    const formStep: Promise<FormResult | null> = existing?.form_status
+      ? Promise.resolve(null) // already handled on an earlier try
+      : resumeSignedLink(profile.resume_path).then((link) => handleApplicationForm(job, profile, link));
 
-    const email = await writeReferralEmail({
-      profile,
-      job,
-      contact: { first_name: contact.first_name, position: contact.position },
-    });
+    const contactStep: Promise<Contact | null> = contactEmail
+      ? Promise.resolve(manualContact(contactEmail, contactName, contactPosition))
+      : findContact(job);
 
-    const admin = createAdminClient();
+    const [contact, form, attachment] = await Promise.all([
+      contactStep,
+      formStep,
+      loadResumeAttachment(profile.resume_path, profile.full_name),
+    ]);
+
+    const email = contact
+      ? await writeReferralEmail({
+          profile,
+          job,
+          contact: { first_name: contact.first_name, position: contact.position },
+          resumeAttached: Boolean(attachment),
+        })
+      : null;
+
     const row = {
       user_id: user.id,
       job_id: job.id,
       job_title: job.title,
       company: job.company,
       apply_url: job.apply_url,
-      contact_name: [contact.first_name, contact.last_name].filter(Boolean).join(" ") || null,
-      contact_email: contact.email,
-      contact_position: contact.position,
-      subject: email.subject,
-      body: email.body,
+      contact_name: contact ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") || null : null,
+      contact_email: contact?.email ?? null,
+      contact_position: contact?.position ?? null,
+      contact_linkedin: contact?.linkedin_url ?? null,
+      contact_source: contact?.source ?? null,
+      email_guessed: Boolean(contact?.guessed),
+      subject: email?.subject ?? null,
+      body: email?.body ?? null,
       status: "draft",
+      error: null,
+      ...(form ? { form_status: form.status, form_url: form.url, form_note: form.note, action_done: form.status !== "needs_click" } : {}),
     };
     const { data: application, error } = existing
       ? await admin.from("applications").update(row).eq("id", existing.id).select().single()
       : await admin.from("applications").insert(row).select().single();
     if (error) throw error;
 
-    if (!autoSend) return NextResponse.json({ application });
+    if (!contact || !email) {
+      return NextResponse.json(
+        {
+          error: !freeFinderEnabled() && !hunterEnabled()
+            ? `Add the email of someone at ${job.company} to ask for a referral (set SERPAPI_KEY to find people automatically).`
+            : `We couldn't find anyone at ${job.company} to email. Add someone's email to send the referral request.`,
+          code: "need_contact",
+          application,
+        },
+        { status: 404 },
+      );
+    }
+
+    // A typed-in contact always opens the draft first, so the user sees who it goes to.
+    if (!autoSend || contactEmail) return NextResponse.json({ application });
 
     const result = await sendApplication({
       userId: user.id,
@@ -110,6 +127,7 @@ export async function POST(req: Request) {
       to: contact.email,
       subject: email.subject,
       body: email.body,
+      attachment,
     });
     if (!result.ok) return NextResponse.json({ error: result.error, application: result.application }, { status: 502 });
     return NextResponse.json({ application: result.application });
@@ -117,4 +135,16 @@ export async function POST(req: Request) {
     console.error(e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Something went wrong" }, { status: 500 });
   }
+}
+
+function manualContact(email: string, name?: string, position?: string): Contact {
+  const [first, ...rest] = (name ?? "").split(/\s+/).filter(Boolean);
+  return {
+    email,
+    first_name: first ?? null,
+    last_name: rest.join(" ") || null,
+    position: position || null,
+    confidence: 100,
+    source: "manual",
+  };
 }

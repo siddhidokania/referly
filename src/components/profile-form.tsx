@@ -13,6 +13,9 @@ export type ProfileValues = {
   remote_ok: boolean;
   skills: string[];
   experience_years: number | null;
+  linkedin_url: string;
+  portfolio_url: string;
+  resume_url: string;
 };
 
 const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -53,6 +56,9 @@ export function ProfileForm({
         remote_ok: v.remote_ok,
         skills: split(v.skillText),
         experience_years: v.years.trim() === "" ? null : Number(v.years),
+        linkedin_url: v.linkedin_url.trim(),
+        portfolio_url: v.portfolio_url.trim(),
+        resume_url: v.resume_url.trim(),
       }),
     });
     const data = await res.json();
@@ -113,6 +119,17 @@ export function ProfileForm({
             <option value="yes">Include remote jobs</option>
             <option value="no">On-site or hybrid only</option>
           </Select>
+        </Field>
+      </div>
+      <div className="grid gap-5 sm:grid-cols-3">
+        <Field label="LinkedIn profile" hint="Optional. Used to fill application forms.">
+          <Input type="url" placeholder="https://linkedin.com/in/…" value={v.linkedin_url} onChange={(e) => setV({ ...v, linkedin_url: e.target.value })} />
+        </Field>
+        <Field label="GitHub or portfolio" hint="Optional.">
+          <Input type="url" placeholder="https://…" value={v.portfolio_url} onChange={(e) => setV({ ...v, portfolio_url: e.target.value })} />
+        </Field>
+        <Field label="Public resume link" hint="Optional, e.g. a Google Drive link set to 'Anyone with the link'. For forms that ask for one.">
+          <Input type="url" placeholder="https://drive.google.com/…" value={v.resume_url} onChange={(e) => setV({ ...v, resume_url: e.target.value })} />
         </Field>
       </div>
       {msg && <Alert tone={msg.tone}>{msg.text}</Alert>}

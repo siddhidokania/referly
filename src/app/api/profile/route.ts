@@ -12,6 +12,9 @@ const Prefs = z.object({
   remote_ok: z.boolean(),
   skills: z.array(z.string().max(60)).max(40).optional(),
   experience_years: z.number().min(0).max(60).nullable().optional(),
+  linkedin_url: z.union([z.url().max(300), z.literal("")]).optional(),
+  portfolio_url: z.union([z.url().max(300), z.literal("")]).optional(),
+  resume_url: z.union([z.url().max(500), z.literal("")]).optional(),
 });
 
 export async function POST(req: Request) {
@@ -19,10 +22,14 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const parsed = Prefs.safeParse(await req.json());
-  if (!parsed.success) return NextResponse.json({ error: "Check the form and try again." }, { status: 400 });
+  if (!parsed.success) return NextResponse.json({ error: "Check the form and try again (links must start with https://)." }, { status: 400 });
 
   const clean = (a: string[]) => [...new Set(a.map((s) => s.trim()).filter(Boolean))];
-  const { skills, experience_years, ...prefs } = parsed.data;
+  const { skills, experience_years, linkedin_url, portfolio_url, resume_url, ...prefs } = parsed.data;
+  const links: Record<string, string | null> = {};
+  if (linkedin_url !== undefined) links.linkedin_url = linkedin_url || null;
+  if (portfolio_url !== undefined) links.portfolio_url = portfolio_url || null;
+  if (resume_url !== undefined) links.resume_url = resume_url || null;
 
   // Skills and years live in the parsed resume too (used for matching and emails), so keep both in sync.
   const extra: Record<string, unknown> = {};
@@ -43,6 +50,7 @@ export async function POST(req: Request) {
     .update({
       ...prefs,
       ...extra,
+      ...links,
       target_roles: clean(parsed.data.target_roles),
       preferred_locations: clean(parsed.data.preferred_locations),
       onboarded: true,
