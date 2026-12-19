@@ -33,6 +33,7 @@ export async function searchJSearch(query: string, location: string | null): Pro
   const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
     headers: { "X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" },
     cache: "no-store",
+    signal: AbortSignal.timeout(25_000),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");

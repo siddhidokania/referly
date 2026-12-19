@@ -25,7 +25,7 @@ export async function searchGoogleJobs(query: string, location: string | null): 
     api_key: key,
   });
   if (location) params.set("location", location);
-  const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store" });
+  const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) });
   if (!res.ok) throw new Error(await serpError("Google Jobs (SerpAPI)", res));
   const data = (await res.json()) as { jobs_results?: GoogleJob[] };
   return (data.jobs_results ?? []).map((j) => {
@@ -63,7 +63,7 @@ export type SearchHit = { title: string; link: string; snippet: string; date?: s
 
 async function googleSearch(q: string, key: string): Promise<SearchHit[]> {
   const params = new URLSearchParams({ engine: "google", q, tbs: "qdr:w", num: "20", api_key: key });
-  const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store" });
+  const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) });
   if (!res.ok) throw new Error(await serpError("Google search (SerpAPI)", res));
   const data = (await res.json()) as { organic_results?: SearchHit[] };
   return data.organic_results ?? [];

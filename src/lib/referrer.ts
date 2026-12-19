@@ -30,7 +30,7 @@ async function serp(q: string, num = 10): Promise<SerpResult | null> {
   const key = process.env.SERPAPI_KEY?.trim();
   if (!key) return null;
   const params = new URLSearchParams({ engine: "google", q, num: String(num), hl: "en", api_key: key });
-  const res = await fetch(`${SERP}?${params}`, { cache: "no-store" });
+  const res = await fetch(`${SERP}?${params}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) });
   if (!res.ok) {
     console.error("SerpAPI search failed", res.status);
     return null;
