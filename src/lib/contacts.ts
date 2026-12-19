@@ -7,7 +7,7 @@ export type Contact = {
   last_name: string | null;
   position: string | null;
   confidence: number;
-  source: "hunter" | "web_search" | "manual";
+  source: "hunter" | "web_search" | "manual" | "job_post";
   linkedin_url?: string | null;
   /** True when the address is a pattern guess that wasn't verified. */
   guessed?: boolean;

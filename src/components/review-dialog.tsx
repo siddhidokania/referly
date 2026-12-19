@@ -47,7 +47,7 @@ export function ReviewDialog({
         aria-modal
       >
         <div className="border-b border-zinc-100 px-6 py-4">
-          <p className="text-sm font-semibold text-zinc-900">Review referral request</p>
+          <p className="text-sm font-semibold text-zinc-900">{application.contact_source === "job_post" ? "Review application" : "Review referral request"}</p>
           <p className="mt-0.5 text-sm text-zinc-500">
             {application.job_title} at {application.company}
           </p>

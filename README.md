@@ -11,7 +11,8 @@ Upload your resume once. Referly shows matching jobs as cards. Swipe right or ta
 | Email/password and Google login | `src/components/auth-form.tsx`, `src/proxy.ts` |
 | Resume upload, parsed by Claude into a profile | `src/app/api/resume`, `src/lib/ai.ts` |
 | Preferences: roles, locations, current location, team size, remote | `src/components/profile-form.tsx` |
-| Job discovery: Google Jobs, JSearch, public LinkedIn hiring posts | `src/lib/jobs/` |
+| Job discovery: Google Jobs, JSearch, public LinkedIn and X hiring posts | `src/lib/jobs/` |
+| Apply by email: when a post says "send your resume to ...", Apply emails the application and resume to that address | `src/lib/jobs/posts.ts`, `src/lib/jobs/emails.ts`, `src/app/api/apply/route.ts` |
 | Ranking against the profile (title, skills, location, recency, team size) | `src/lib/jobs/rank.ts` |
 | Swipeable job cards (swipe right / tap Apply / → key; swipe left to skip) | `src/components/swipe-deck.tsx` |
 | One-click apply pipeline | `src/app/api/apply/route.ts` |
@@ -23,7 +24,7 @@ Upload your resume once. Referly shows matching jobs as cards. Swipe right or ta
 | Optional "Review emails before sending" with editable draft | `src/components/review-dialog.tsx` |
 | 10 free applications, then ₹199 / 2 weeks, 25 emails/day cap | `src/lib/billing.ts`, `src/app/api/billing/` |
 
-LinkedIn and Naukri are never scraped directly. Their listings arrive through Google Jobs and JSearch, and LinkedIn hiring posts are found through Google search results.
+LinkedIn and Naukri are never scraped directly. Their listings arrive through Google Jobs and JSearch, and LinkedIn and X hiring posts are found through Google search results. For LinkedIn posts, the app also reads the public post page (no login) to get the full text, since the email address is often cut off in Google's snippet.
 
 ## Setup
 
@@ -37,7 +38,7 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before the auto-apply update? Run `supabase/update-2-auto-apply.sql` once instead.)
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".

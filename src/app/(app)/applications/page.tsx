@@ -19,7 +19,7 @@ export default async function ApplicationsPage() {
 
   return (
     <div>
-      <PageHeader title="Applications" description={`${sent} referral request${sent === 1 ? "" : "s"} sent.`} />
+      <PageHeader title="Applications" description={`${sent} email${sent === 1 ? "" : "s"} sent.`} />
       {apps.length === 0 ? (
         <Card className="px-6 py-16 text-center">
           <p className="text-sm font-medium text-zinc-900">No applications yet</p>

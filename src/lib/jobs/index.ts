@@ -1,34 +1,10 @@
 import "server-only";
 import type { Profile, RawJob } from "../types";
-import { extractHiringPosts } from "../ai";
-import { searchGoogleJobs, searchLinkedInPosts } from "./serpapi";
+import { searchGoogleJobs } from "./serpapi";
+import { socialPostJobs } from "./posts";
+import { findEmails, pickApplyEmail } from "./emails";
 import { searchJSearch } from "./jsearch";
 import { scoreJob } from "./rank";
-import { hashId, relativeToDate } from "./util";
-
-async function linkedInJobs(role: string, location: string | null): Promise<RawJob[]> {
-  const hits = await searchLinkedInPosts(role, location);
-  if (!hits.length) return [];
-  const posts = await extractHiringPosts(hits).catch(() => []);
-  return posts
-    .filter((p) => p.is_job_opening && p.company && hits[p.index])
-    .map((p) => {
-      const hit = hits[p.index];
-      return {
-        external_id: hashId("l", hit.link),
-        source: "linkedin_post" as const,
-        title: p.role || role,
-        company: p.company,
-        company_domain: null,
-        location: p.location || location,
-        remote: p.remote,
-        description: hit.snippet,
-        apply_url: hit.link,
-        posted_at: relativeToDate(hit.date),
-        salary: null,
-      };
-    });
-}
 
 /** Finds fresh jobs for a profile across every source, then ranks and dedupes them. */
 export async function discoverJobs(profile: Profile) {
@@ -48,7 +24,7 @@ export async function discoverJobs(profile: Profile) {
       const l = loc || null;
       tasks.push(searchGoogleJobs(role, l), searchJSearch(role, l));
     }
-    tasks.push(linkedInJobs(role, locations[0] || null));
+    tasks.push(socialPostJobs(role, locations[0] || null));
   }
   if (profile.remote_ok) tasks.push(searchJSearch(`${roles[0]} remote`, null));
 
@@ -61,11 +37,21 @@ export async function discoverJobs(profile: Profile) {
     const key = `${job.company.toLowerCase().trim()}|${job.title.toLowerCase().trim()}`;
     const existing = byKey.get(key);
     if (!existing || (!existing.company_domain && job.company_domain) || (!existing.description && job.description)) {
-      byKey.set(key, { ...existing, ...job, company_domain: job.company_domain ?? existing?.company_domain ?? null });
+      byKey.set(key, {
+        ...existing,
+        ...job,
+        company_domain: job.company_domain ?? existing?.company_domain ?? null,
+        apply_email: job.apply_email ?? existing?.apply_email ?? null,
+        poster_name: job.poster_name ?? existing?.poster_name ?? null,
+      });
+    } else if (!existing.apply_email && job.apply_email) {
+      byKey.set(key, { ...existing, apply_email: job.apply_email, poster_name: job.poster_name ?? existing.poster_name ?? null });
     }
   }
 
   return [...byKey.values()]
+    // Job board descriptions sometimes say "email your resume to ..." too.
+    .map((job) => (job.apply_email ? job : { ...job, apply_email: pickApplyEmail(findEmails(job.description), job.company) }))
     .map((job) => ({ ...job, ...(({ score, reasons }) => ({ score, score_reasons: reasons }))(scoreJob(job, profile)) }))
     .sort((a, b) => b.score - a.score);
 }

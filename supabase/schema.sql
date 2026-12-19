@@ -150,3 +150,9 @@ create table if not exists public.company_cache (
   updated_at timestamptz default now()
 );
 alter table public.company_cache enable row level security;
+
+-- ---------------------------------------------------------------------------
+-- Update 3 (apply by email to the person who posted the job). Safe to run again.
+-- ---------------------------------------------------------------------------
+alter table public.jobs add column if not exists apply_email text;
+alter table public.jobs add column if not exists poster_name text;

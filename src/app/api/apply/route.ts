@@ -4,10 +4,10 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findContact, hunterEnabled, type Contact } from "@/lib/contacts";
 import { freeFinderEnabled } from "@/lib/referrer";
-import { writeReferralEmail } from "@/lib/ai";
+import { writeApplicationEmail, writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
 import { loadResumeAttachment, resumeSignedLink, sendApplication } from "@/lib/apply";
-import { handleApplicationForm, type FormResult } from "@/lib/forms";
+import { findGoogleFormUrl, handleApplicationForm, type FormResult } from "@/lib/forms";
 import type { Job, Profile } from "@/lib/types";
 
 export const maxDuration = 60;
@@ -23,7 +23,9 @@ const Body = z.object({
 
 /**
  * One-click apply. In parallel:
- *  - find a person at the company, write a referral email for this job and resume,
+ *  - if the job post asks for resumes by email, email the application straight to that
+ *    address from the user's Gmail with the resume attached;
+ *  - otherwise find a person at the company, write a referral email for this job and resume,
  *    and send it from the user's Gmail with the resume attached (unless they turned on review);
  *  - fill the job's Google Form if it has one, or flag the application page as "needs your click".
  */
@@ -53,18 +55,25 @@ export async function POST(req: Request) {
     .limit(1)
     .maybeSingle();
   if (existing?.status === "sent") {
-    return NextResponse.json({ error: "You already sent a referral request for this job." }, { status: 409 });
+    return NextResponse.json({ error: "You already applied to this job." }, { status: 409 });
   }
 
   const admin = createAdminClient();
   try {
+    // The post itself names where to send the resume: apply there, like a person would.
+    const direct = !contactEmail && job.apply_email ? postContact(job.apply_email, job.poster_name ?? null) : null;
+
+    // When the email is the application, only a Google Form in the post still needs filling;
+    // the post's own page (LinkedIn, X) is not an application page.
+    const formJob = direct ? { ...job, apply_url: findGoogleFormUrl(job) } : job;
     const formStep: Promise<FormResult | null> = existing?.form_status
       ? Promise.resolve(null) // already handled on an earlier try
-      : resumeSignedLink(profile.resume_path).then((link) => handleApplicationForm(job, profile, link));
-
+      : resumeSignedLink(profile.resume_path).then((link) => handleApplicationForm(formJob, profile, link));
     const contactStep: Promise<Contact | null> = contactEmail
       ? Promise.resolve(manualContact(contactEmail, contactName, contactPosition))
-      : findContact(job);
+      : direct
+        ? Promise.resolve(direct)
+        : findContact(job);
 
     const [contact, form, attachment] = await Promise.all([
       contactStep,
@@ -72,13 +81,18 @@ export async function POST(req: Request) {
       loadResumeAttachment(profile.resume_path, profile.full_name),
     ]);
 
-    const email = contact
-      ? await writeReferralEmail({
+    const emailInput = contact
+      ? {
           profile,
           job,
           contact: { first_name: contact.first_name, position: contact.position },
           resumeAttached: Boolean(attachment),
-        })
+        }
+      : null;
+    const email = emailInput
+      ? contact?.source === "job_post"
+        ? await writeApplicationEmail(emailInput)
+        : await writeReferralEmail(emailInput)
       : null;
 
     const row = {
@@ -135,6 +149,20 @@ export async function POST(req: Request) {
     console.error(e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Something went wrong" }, { status: 500 });
   }
+}
+
+function postContact(email: string, posterName: string | null): Contact {
+  // A generic inbox (careers@, hr@) isn't the poster's own address, so don't greet them by name.
+  const generic = /^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|resumes?|cv|apply|info|contact)$/i.test(email.split("@")[0]);
+  const [first, ...rest] = (generic ? "" : posterName ?? "").split(/\s+/).filter(Boolean);
+  return {
+    email,
+    first_name: first ?? null,
+    last_name: rest.join(" ") || null,
+    position: "Posted this job",
+    confidence: 100,
+    source: "job_post",
+  };
 }
 
 function manualContact(email: string, name?: string, position?: string): Contact {

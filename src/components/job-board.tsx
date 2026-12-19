@@ -98,7 +98,7 @@ export function JobBoard({
     const q = query.toLowerCase();
     return jobs.filter(
       (j) =>
-        (source === "all" || j.source === source) &&
+        (source === "all" || j.source === source || (source === "direct" && Boolean(j.apply_email))) &&
         j.score >= minScore &&
         (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
     );
@@ -180,7 +180,7 @@ export function JobBoard({
       <div className="mb-6 space-y-3">
         {!gmailConnected && (
           <Alert>
-            Connect your Gmail so referral emails go from your own address.{" "}
+            Connect your Gmail so applications and referral emails go from your own address.{" "}
             <Link href="/settings#gmail" className="font-medium text-zinc-900 underline underline-offset-2">
               Connect Gmail
             </Link>
@@ -204,6 +204,8 @@ export function JobBoard({
           <option value="google_jobs">Google Jobs</option>
           <option value="jsearch">Job boards</option>
           <option value="linkedin_post">LinkedIn posts</option>
+          <option value="x_post">X posts</option>
+          <option value="direct">Apply by email</option>
         </Select>
         <Select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="sm:w-40">
           <option value={0}>Any match</option>
@@ -291,8 +293,10 @@ export function JobBoard({
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
-                      {job.score_reasons.length > 0 && (
-                        <p className="mt-1.5 truncate text-xs text-zinc-400">{job.score_reasons.join("  ·  ")}</p>
+                      {(job.apply_email || job.score_reasons.length > 0) && (
+                        <p className="mt-1.5 truncate text-xs text-zinc-400">
+                          {[job.apply_email ? "Apply by email to the poster" : null, ...job.score_reasons].filter(Boolean).join("  ·  ")}
+                        </p>
                       )}
                     </div>
                   </button>
@@ -362,12 +366,18 @@ function notify(title: string, body: string) {
 function StatusLine({ state, job }: { state: ApplyState; job: Job }) {
   const a = state.application;
   if (state.status === "working")
-    return <p className="mt-2 text-sm text-zinc-500">Finding someone at {job.company}, writing your email and checking the application form…</p>;
+    return (
+      <p className="mt-2 text-sm text-zinc-500">
+        {job.apply_email
+          ? `Writing your application to ${job.poster_name || "the person who posted this job"}…`
+          : `Finding someone at ${job.company}, writing your email and checking the application form…`}
+      </p>
+    );
   const lines: React.ReactNode[] = [];
   if (state.status === "sent" && a) {
     lines.push(
       <span key="sent">
-        Referral request sent to {a.contact_name || a.contact_email}
+        {a.contact_source === "job_post" ? "Application emailed to" : "Referral request sent to"} {a.contact_name || a.contact_email}
         {a.contact_position ? ` (${a.contact_position})` : ""}
         {a.contact_linkedin && (
           <>

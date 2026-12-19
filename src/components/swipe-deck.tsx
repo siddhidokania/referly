@@ -115,7 +115,9 @@ export function SwipeDeck({
         </Button>
       </div>
       <p className="mt-3 text-center text-xs text-zinc-400">
-        {disabled && disabledReason ? disabledReason : "Swipe right or tap Apply. We find a referrer, email them and fill the form for you."}
+        {disabled && disabledReason ? disabledReason : top.apply_email
+            ? `Swipe right or tap Apply. We email your application and resume to ${top.poster_name || "the person who posted this"}.`
+            : "Swipe right or tap Apply. We find a referrer, email them and fill the form for you."}
       </p>
     </div>
   );
@@ -150,6 +152,9 @@ function JobCard({ job, hint }: { job: Job; hint?: "apply" | "skip" | null }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5 px-6 pt-4">
+        {job.apply_email && (
+          <span className="rounded-md bg-zinc-900 px-2 py-0.5 text-xs font-medium text-white">Apply by email</span>
+        )}
         {[SOURCE_LABEL[job.source], timeAgo(job.posted_at), job.salary].filter(Boolean).map((t) => (
           <span key={t} className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs text-zinc-600">
             {t}

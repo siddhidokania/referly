@@ -63,3 +63,59 @@ export function templateReferralEmail(input: {
   const subject = `Referral request: ${job.title} at ${job.company}`.slice(0, 120);
   return { subject, body };
 }
+
+/** A job application to the person who posted the job, used when no AI key is set. */
+export function templateApplicationEmail(input: {
+  profile: Profile;
+  job: Pick<Job, "title" | "company" | "description" | "apply_url" | "location">;
+  contact: { first_name: string | null; position: string | null };
+  resumeAttached?: boolean;
+}): { subject: string; body: string } {
+  const { profile, job, contact, resumeAttached } = input;
+  const p = profile.parsed;
+  const name = profile.full_name || p?.full_name || "";
+  const phone = profile.phone || p?.phone || "";
+  const years = profile.experience_years ?? p?.total_experience_years ?? 0;
+
+  const skills = p?.skills ?? [];
+  const desc = `${job.title} ${job.description ?? ""}`.toLowerCase();
+  const matching = skills.filter((s) => s.length > 1 && desc.includes(s.toLowerCase()));
+  const shown = (matching.length >= 2 ? matching : [...matching, ...skills.filter((s) => !matching.includes(s))]).slice(0, 4);
+  const skillText =
+    shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0] ?? "";
+  const recent = p?.experience?.[0];
+
+  let about: string;
+  if (years >= 1) {
+    const y = Number.isInteger(years) ? years : years.toFixed(1);
+    about = `I have ${y} year${years === 1 ? "" : "s"} of experience`;
+    if (recent?.company) about += `, most recently as ${recent.title || "part of the team"} at ${recent.company}`;
+  } else if (p?.education?.[0]?.institution) {
+    const e = p.education[0];
+    about = `I'm ${e.degree ? `a ${e.degree} ` : "a "}${e.year && Number(e.year) > new Date().getFullYear() ? "student" : "graduate"} from ${e.institution}`;
+  } else {
+    about = "I'm early in my career and keen to grow in this kind of role";
+  }
+  about += ".";
+  if (skillText) about += ` I've worked mostly with ${skillText}, which matches what you're looking for.`;
+
+  const body = [
+    contact.first_name ? `Hi ${contact.first_name},` : "Hi,",
+    "",
+    `I saw your post about the ${job.title} opening at ${job.company}${job.location ? ` (${job.location})` : ""} and I'd like to apply. ${about}`,
+    "",
+    resumeAttached ? "I've attached my resume for your review." : "I'd be glad to share my resume.",
+    "I'd love to talk about how I can help the team. Thank you for your time.",
+    "",
+    "Best regards,",
+    name,
+    phone,
+    profile.linkedin_url ?? "",
+  ]
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  const subject = `Application for ${job.title}${name ? ` - ${name}` : ""}`.slice(0, 120);
+  return { subject, body };
+}

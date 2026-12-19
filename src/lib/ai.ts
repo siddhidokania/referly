@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import type { ParsedResume, Profile, Job } from "./types";
 import { parseResumeBasic } from "./resume-basic";
-import { templateReferralEmail } from "./email-template";
+import { templateApplicationEmail, templateReferralEmail } from "./email-template";
 import { aiProvider, generateJson } from "./llm";
 
 /**
@@ -120,6 +120,62 @@ async function writeReferralEmailWithAI(input: EmailInput): Promise<{ subject: s
           })}</job>`,
           `<contact>${JSON.stringify(contact)}</contact>`,
         ].join("\n"),
+  });
+}
+
+/**
+ * Writes a job application to the person who posted the job and asked for resumes
+ * by email (AI if configured, otherwise a template).
+ */
+export async function writeApplicationEmail(input: EmailInput): Promise<{ subject: string; body: string }> {
+  if (!aiEnabled()) return templateApplicationEmail(input);
+  try {
+    return await writeApplicationEmailWithAI(input);
+  } catch (e) {
+    console.error("AI email writing failed, using template", e);
+    return templateApplicationEmail(input);
+  }
+}
+
+async function writeApplicationEmailWithAI(input: EmailInput): Promise<{ subject: string; body: string }> {
+  const { profile, job, contact, resumeAttached } = input;
+  const p = profile.parsed;
+  const candidate = {
+    name: profile.full_name || p?.full_name,
+    phone: profile.phone || p?.phone || undefined,
+    linkedin: profile.linkedin_url || undefined,
+    headline: p?.headline,
+    experience_years: profile.experience_years ?? p?.total_experience_years,
+    skills: p?.skills?.slice(0, 15),
+    recent_experience: p?.experience?.slice(0, 3),
+    education: p?.education?.slice(0, 2),
+  };
+  return generateJson({
+    schema: EmailSchema,
+    system: [
+      "You write a job application email that a job seeker sends to the person who posted a job opening and asked for resumes by email.",
+      "Rules:",
+      "- 80 to 130 words in the body. Plain text, no markdown, no emojis.",
+      "- Greet the poster by first name if known, otherwise 'Hi'.",
+      "- Say which post and exact role this is about, and that the candidate is applying.",
+      "- Give 2 specific, true facts from the candidate's profile that match what the post asks for.",
+      resumeAttached ? "- Say the resume is attached." : "- Offer to share the resume (nothing is attached).",
+      "- Mention notice period or availability only if it is in the profile.",
+      "- Never invent facts about the candidate.",
+      "- Sign off with the candidate's name, then phone and LinkedIn on separate lines if provided.",
+      "- Subject: under 70 characters, in the form 'Application for <role> - <candidate name>'.",
+    ].join("\n"),
+    user: [
+      `<candidate>${JSON.stringify(candidate)}</candidate>`,
+      `<job_post>${JSON.stringify({
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        link: job.apply_url,
+        text: (job.description ?? "").slice(0, 6000),
+      })}</job_post>`,
+      `<poster>${JSON.stringify(contact)}</poster>`,
+    ].join("\n"),
   });
 }
 
