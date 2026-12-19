@@ -29,6 +29,7 @@ type ApplyState = {
   stage?: "finding" | "writing" | "sending";
   contactLabel?: string;
   message?: string;
+  suggestion?: { email: string; name: string; position: string | null; linkedin: string | null } | null;
   application?: Application;
 };
 type ManualContact = { contactEmail: string; contactName?: string; contactPosition?: string };
@@ -172,7 +173,7 @@ export function JobBoard({
     }
     if (!ok) {
       const status = data.code === "need_contact" ? "need_contact" : "error";
-      setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: app } }));
+      setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: app, suggestion: data.suggestion ?? null } }));
       return;
     }
     const a = data.application as Application;
@@ -313,6 +314,7 @@ export function JobBoard({
                     {st.status === "need_contact" && (
                       <ContactForm
                         message={st.message}
+                        suggestion={st.suggestion}
                         onCancel={() => setStates((s) => ({ ...s, [job.id]: { status: "idle" } }))}
                         onSubmit={(c) => apply(job, c)}
                       />
@@ -370,6 +372,7 @@ export function JobBoard({
                 {st.status === "need_contact" && (
                   <ContactForm
                     message={st.message}
+                    suggestion={st.suggestion}
                     onCancel={() => setStates((s) => ({ ...s, [job.id]: { status: "idle" } }))}
                     onSubmit={(c) => apply(job, c)}
                   />
@@ -560,16 +563,18 @@ function ApplyButton({
 
 function ContactForm({
   message,
+  suggestion,
   onCancel,
   onSubmit,
 }: {
   message?: string;
+  suggestion?: ApplyState["suggestion"];
   onCancel: () => void;
   onSubmit: (c: ManualContact) => void;
 }) {
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [position, setPosition] = useState("");
+  const [email, setEmail] = useState(suggestion?.email ?? "");
+  const [name, setName] = useState(suggestion?.name ?? "");
+  const [position, setPosition] = useState(suggestion?.position ?? "");
   return (
     <form
       className="mt-3 space-y-3 rounded-lg border border-zinc-200 p-4 md:ml-14"
@@ -579,7 +584,17 @@ function ContactForm({
       }}
     >
       <p className="text-sm text-zinc-600">
-        {message} Tip: find an employee or recruiter on LinkedIn, then guess their work email (often firstname@company.com).
+        {message}
+        {suggestion?.linkedin ? (
+          <>
+            {" "}
+            <a href={suggestion.linkedin} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline underline-offset-2">
+              Their LinkedIn
+            </a>
+          </>
+        ) : (
+          " Tip: find an employee or recruiter on LinkedIn, then guess their work email (often firstname@company.com)."
+        )}
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Input type="email" required placeholder="Email, e.g. priya@acme.com" value={email} onChange={(e) => setEmail(e.target.value)} />

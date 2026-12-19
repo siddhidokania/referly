@@ -4,6 +4,8 @@ import { createAdminClient } from "./supabase/admin";
 import type { Contact } from "./contacts";
 import { verifierName, verifyEmail } from "./verify-email";
 import { findEmails } from "./jobs/emails";
+import { cacheKey, cleanCompany, compactName, domainMatchesCompany, mentionsCompany, registrableDomain } from "./company-match";
+export { cleanCompany, domainMatchesCompany, mentionsCompany, registrableDomain };
 
 /**
  * Free way to find someone to ask for a referral, no Hunter needed:
@@ -43,17 +45,6 @@ async function serp(q: string, num = 10): Promise<SerpResult | null> {
 const NOT_COMPANY =
   /(^|\.)(linkedin|indeed|naukri|glassdoor|ambitionbox|monster|foundit|instahyre|wellfound|angel|cutshort|hirist|iimjobs|shine|timesjobs|internshala|greenhouse|lever|workday|myworkdayjobs|ashbyhq|smartrecruiters|icims|taleo|successfactors|bamboohr|recruitee|workable|jobvite|breezy|zohorecruit|keka|darwinbox|freshteam|google|forms\.gle|gle|wikipedia|crunchbase|zoominfo|bloomberg|facebook|instagram|twitter|x|youtube|justdial|zaubacorp|tofler|economictimes|apna|quikr|simplyhired|ziprecruiter|careerbuilder|dice|builtin|ycombinator|tracxn|owler|rocketreach|signalhire|apollo|lusha|medium|github|reddit|quora)\./i;
 
-const MULTI_TLD = /^(co|com|org|net|ac|gov|edu)$/;
-
-/** acme.co.in from careers.acme.co.in; acme.com from jobs.acme.com. */
-export function registrableDomain(host: string): string {
-  const parts = host.toLowerCase().replace(/^www\./, "").split(".");
-  if (parts.length <= 2) return parts.join(".");
-  const tld = parts[parts.length - 1];
-  const sld = parts[parts.length - 2];
-  const take = tld.length === 2 && MULTI_TLD.test(sld) ? 3 : 2;
-  return parts.slice(-take).join(".");
-}
 
 function domainFromUrl(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -66,21 +57,7 @@ function domainFromUrl(url: string | null | undefined): string | null {
   }
 }
 
-/**
- * Job sites often show the company as "Fusionpact Career", "Acme Careers", "Acme Hiring" or
- * "Acme Pvt. Ltd.". Searching for that exact name finds nobody, so strip those words.
- */
-export function cleanCompany(company: string): string {
-  const cleaned = company
-    .replace(/[|•·].*$/, "")
-    .replace(/\b(careers?|jobs?|hiring|recruitment|recruiting|talent acquisition|india)\b\.?/gi, " ")
-    .replace(/[,.]?\s*\b(pvt|private|ltd|limited|inc|llc|llp|corp|corporation|co)\b\.?/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return cleaned || company.trim();
-}
 
-const cacheKey = (company: string) => cleanCompany(company).toLowerCase().replace(/\b(pvt|private|ltd|limited|inc|llc|llp|corp|corporation|technologies|technology|solutions|labs)\b\.?/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 /** "Razorpay Software Pvt. Ltd." -> "Razorpay Software", for searching. */
 const shortName = (company: string) => cleanCompany(company);
@@ -96,24 +73,21 @@ async function writeCache(company: string, patch: { domain?: string | null; emai
     .upsert({ key: cacheKey(company), ...patch, updated_at: new Date().toISOString() });
 }
 
+
 async function findDomain(company: string, known: string | null, applyUrl: string | null, cached: string | null) {
-  const direct = known ? registrableDomain(known) : domainFromUrl(applyUrl);
-  if (direct) return direct;
-  if (cached) return cached;
+  if (known) return registrableDomain(known);
+  // An apply link on the company's own site; job boards and hiring tools don't count.
+  const fromApply = domainFromUrl(applyUrl);
+  if (fromApply && domainMatchesCompany(fromApply, company)) return fromApply;
+  // Re-check cached domains too: older versions could cache a look-alike company's domain.
+  if (cached && domainMatchesCompany(cached, company)) return cached;
   const data = await serp(`${shortName(company)} official website`, 8);
   if (!data) return null;
   const fromKg = domainFromUrl(data.knowledge_graph?.website);
-  if (fromKg) return fromKg;
-  const first = cacheKey(company).split(" ")[0] ?? "";
-  // Prefer a result whose domain contains the company's first word.
+  if (fromKg && domainMatchesCompany(fromKg, company)) return fromKg;
   const candidates = (data.organic_results ?? []).map((r) => domainFromUrl(r.link)).filter((d): d is string => Boolean(d));
-  // Only accept a domain that looks like the company's, so we never email the wrong company.
-  const compact = cacheKey(company).replace(/\s+/g, "");
-  return (
-    candidates.find((d) => compact.length > 3 && d.replace(/[^a-z0-9]/g, "").includes(compact)) ??
-    candidates.find((d) => first.length > 3 && d.includes(first)) ??
-    null
-  );
+  // Only accept a domain that is clearly the company's, so we never email the wrong company.
+  return candidates.find((d) => domainMatchesCompany(d, company)) ?? null;
 }
 
 async function acceptsEmail(domain: string): Promise<boolean> {
@@ -143,7 +117,8 @@ function cleanName(s: string) {
 }
 
 /** "Priya Sharma - Senior Recruiter - Acme | LinkedIn" -> person. */
-export function parseProfile(r: Organic, company: string): Person | null {
+
+export function parseProfile(r: Organic, company: string, domain?: string | null): Person | null {
   if (!r.link?.includes("linkedin.com/in/") || !r.title) return null;
   const title = r.title.replace(/\s*[|·]\s*LinkedIn.*$/i, "");
   const [namePart, ...rest] = title.split(/\s+[-–—]\s+/);
@@ -152,7 +127,7 @@ export function parseProfile(r: Organic, company: string): Person | null {
   const text = `${title} ${r.snippet ?? ""}`.toLowerCase();
   const key = cacheKey(company);
   const word = key.split(" ")[0];
-  if (!key || !text.includes(word)) return null; // must mention the company
+  if (!key || !mentionsCompany(text, company, domain)) return null; // must name this exact company
   if (leftCompany(text, word)) return null;
   const position = rest.filter((p) => !p.toLowerCase().includes(word)).join(" - ") || null;
   if (position && INTERN.test(position)) return null;
@@ -185,7 +160,7 @@ export function rankPerson(p: Person, jobTitle: string) {
 async function findPeople(company: string, jobTitle: string, domain: string | null): Promise<Person[]> {
   const name = shortName(company);
   const parse = (data: SerpResult | null) =>
-    (data?.organic_results ?? []).map((r) => parseProfile(r, company)).filter((p): p is Person => Boolean(p));
+    (data?.organic_results ?? []).map((r) => parseProfile(r, company, domain)).filter((p): p is Person => Boolean(p));
 
   // Everyone at the company with a public profile. Small companies have only a handful,
   // so don't narrow the search to recruiters or the exact job title.
@@ -257,7 +232,7 @@ function patternFrom(emails: string[]): Pattern | null {
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 /** Addresses written on the company's own website (home, careers, contact, about pages). */
-async function scrapeSiteEmails(domain: string): Promise<string[]> {
+async function scrapeSite(domain: string): Promise<{ emails: string[]; text: string }> {
   const paths = ["", "/careers", "/career", "/jobs", "/contact", "/contact-us", "/about", "/about-us"];
   const pages = await Promise.all(
     paths.map(async (path) => {
@@ -276,8 +251,11 @@ async function scrapeSiteEmails(domain: string): Promise<string[]> {
     }),
   );
   const base = domain.split(".")[0];
+  const html = pages.join("\n");
   // Keep addresses at the company's domain (or a related one, e.g. acme.co for acme.com).
-  return findEmails(pages.join("\n")).filter((e) => e.split("@")[1].includes(base));
+  const emails = findEmails(html).filter((e) => e.split("@")[1].includes(base));
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").slice(0, 200_000);
+  return { emails, text };
 }
 
 const HIRING_INBOX = /^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|join\w*|work\w*|resumes?|cv|apply)$/i;
@@ -316,13 +294,24 @@ export async function findContactFree(job: {
     return null;
   }
 
-  const [people, published, onSite] = await Promise.all([
+  const [people, published, site] = await Promise.all([
     findPeople(job.company, job.title, domain),
-    cached?.email_pattern ? Promise.resolve([] as string[]) : searchPublishedEmails(domain),
-    scrapeSiteEmails(domain),
+    cached?.email_pattern && cached.domain === domain ? Promise.resolve([] as string[]) : searchPublishedEmails(domain),
+    scrapeSite(domain),
   ]);
+  // A domain found only through search must say the company's name on its own site,
+  // unless it is exactly the company name (fusionpact.com for "Fusionpact").
+  const label = registrableDomain(domain).split(".")[0].replace(/[^a-z0-9]/g, "");
+  const fromJob = Boolean(job.company_domain) || domain === domainFromUrl(job.apply_url);
+  if (!fromJob && label !== compactName(job.company) && !mentionsCompany(site.text, job.company)) {
+    console.info("Referrer finder: rejected", domain, "for", job.company, "(site doesn't name the company)");
+    return null;
+  }
+  const onSite = site.emails;
   const knownEmails = [...new Set([...onSite, ...published])];
-  let pattern = (cached?.email_pattern as Pattern | null) ?? patternFrom(knownEmails);
+  // A cached format only counts for the same domain.
+  const cachedPattern = cached?.domain === domain ? ((cached?.email_pattern as Pattern | null) ?? null) : null;
+  let pattern = cachedPattern ?? patternFrom(knownEmails);
   console.info(`Referrer finder: ${job.company} -> ${domain}, ${people.length} people, ${knownEmails.length} published emails, pattern ${pattern ?? "unknown"}`);
 
   const cacheUpdate: { domain?: string; email_pattern?: string } = {};
@@ -364,7 +353,9 @@ export async function findContactFree(job: {
 
   // first.last is the most common corporate format when nothing better is known.
   const primary: Pattern = pattern ?? "first.last";
-  if (!verifierName()) return toContact(people[0], applyPattern(primary, people[0].first, people[0].last), false, pattern ? 60 : 40);
+  // Without an email check, a personal address is only a guess and may bounce, which hurts the
+  // user's Gmail. Use the company's published inbox instead, or hand the guess to the user to confirm.
+  if (!verifierName()) return inboxContact() ?? toContact(people[0], applyPattern(primary, people[0].first, people[0].last), false, pattern ? 60 : 40);
 
   // Check addresses before sending: best pattern for the top two people first, then other patterns.
   const patterns = [...new Set<Pattern>([primary, "first.last", "first", "flast", "firstlast"])];

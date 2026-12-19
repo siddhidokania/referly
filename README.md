@@ -64,9 +64,9 @@ One of the two is enough to start; both give the best coverage.
 
 Free by default, using `SERPAPI_KEY`. On Apply it:
 
-1. cleans up the company name ("Acme Careers Pvt. Ltd." → "Acme") and finds its email domain (from the job link, or one Google search; only a domain that matches the company name is accepted),
+1. cleans up the company name ("Acme Careers Pvt. Ltd." → "Acme") and finds its email domain (from the job link, or one Google search). A domain must match the company name (ethereallabradors.com is not "Ethereal Labs"), and one found only by search must name the company on its own website,
 2. checks the domain accepts email (DNS MX lookup),
-3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
+3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). The profile must name the company in full ("Ethereal Labs", not just "Ethereal"). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
 4. works out the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown),
 5. checks the address if an email check key is set (below),
 6. also reads the company's own website (home, careers, contact and about pages) and Google results for published addresses. If no person is found, or every guess would bounce, it sends an application to the company's careers/HR inbox (or hello@/info@) instead.
@@ -83,7 +83,9 @@ Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searche
 
 With a key, Referly checks the address before sending. If it would bounce, it tries the next email format, then the next person (at most `MAX_EMAIL_CHECKS`, default 4, per apply). A format that checks out is saved for that company, so later applies usually need one check. If every address would bounce, nothing is sent and you're asked for an email instead. Companies that accept every address can't be checked; those are still sent and marked as a guess.
 
-Without a key, Referly sends to one best guess only, never several, and shows "guessed" next to it.
+Without a key, a guessed personal address is **never sent automatically**. Referly uses the company's published careers/HR inbox if it has one; otherwise it shows you the person it found, their LinkedIn and the guessed email, so you can check it and press Write email.
+
+Which service: Emailable gives 250 free checks when you sign up, and Bouncer gives 100. ZeroBounce's monthly free plan may need a work email address to sign up. Steps: create an account, copy the API key from the dashboard, add a line like `EMAILABLE_API_KEY=...` to `.env.local`, and restart `npm run dev`.
 
 Optional: [Hunter.io](https://hunter.io) → `HUNTER_API_KEY` for verified emails. It's tried first, and the free finder is the fallback.
 

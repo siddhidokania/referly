@@ -6,6 +6,7 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findContact, hunterEnabled, type Contact } from "@/lib/contacts";
 import { freeFinderEnabled } from "@/lib/referrer";
+import { verifierName } from "@/lib/verify-email";
 import { writeApplicationEmail, writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
 import { loadResumeAttachment, resumeSignedLink, sendApplication } from "@/lib/apply";
@@ -102,11 +103,15 @@ export async function POST(req: Request) {
         ? Promise.resolve(direct)
         : findContact(job);
 
-    const [contact, form, attachment] = await Promise.all([
+    const [found, form, attachment] = await Promise.all([
       contactStep,
       formStep,
       loadResumeAttachment(profile.resume_path, profile.full_name),
     ]);
+    // A guessed personal address that couldn't be checked is never sent automatically.
+    // The user sees who we found and the guess, and can confirm or correct it.
+    const unverified = found && found.guessed && !found.inbox && !verifierName() ? found : null;
+    const contact = unverified ? null : found;
 
     if (contact) emit("writing", { contact: contact.first_name ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : contact.email });
     const emailInput = contact
@@ -148,7 +153,17 @@ export async function POST(req: Request) {
       return {
         status: 404,
         body: {
-          error: !freeFinderEnabled() && !hunterEnabled()
+          suggestion: unverified
+            ? {
+                email: unverified.email,
+                name: [unverified.first_name, unverified.last_name].filter(Boolean).join(" "),
+                position: unverified.position,
+                linkedin: unverified.linkedin_url ?? null,
+              }
+            : null,
+          error: unverified
+            ? `We found ${[unverified.first_name, unverified.last_name].filter(Boolean).join(" ")}${unverified.position ? ` (${unverified.position})` : ""} at ${job.company}, but their email is only a guess and couldn't be checked, so it wasn't sent. Check it below, or add an email check key (see README) so Referly can verify addresses itself.`
+            : !freeFinderEnabled() && !hunterEnabled()
             ? `Add the email of someone at ${job.company} to ask for a referral (set SERPAPI_KEY to find people automatically).`
             : `We couldn't find anyone at ${job.company} to email. Add someone's email to send the referral request.`,
           code: "need_contact",
