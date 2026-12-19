@@ -33,10 +33,20 @@ export async function searchJSearch(query: string, location: string | null): Pro
   const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
     headers: { "X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" },
     cache: "no-store",
+    signal: AbortSignal.timeout(25_000),
   });
   if (!res.ok) {
-    console.error("JSearch failed", res.status);
-    return [];
+    const body = await res.text().catch(() => "");
+    let reason = body.slice(0, 200);
+    try {
+      reason = (JSON.parse(body) as { message?: string }).message ?? reason;
+    } catch {
+      // not JSON
+    }
+    console.error("JSearch failed", res.status, reason);
+    throw new Error(
+      `JSearch (RapidAPI) failed (${res.status}${reason ? `: ${reason}` : ""})${res.status === 403 ? ". Subscribe to the JSearch API on RapidAPI (free plan) for this key." : ""}`,
+    );
   }
   const data = (await res.json()) as { data?: JSearchJob[] };
   return (data.data ?? []).map((j) => {

@@ -89,6 +89,7 @@ async function geminiJson<T>({ schema, system, user, maxTokens = 8192 }: { schem
         generationConfig,
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(45_000),
     });
   };
 

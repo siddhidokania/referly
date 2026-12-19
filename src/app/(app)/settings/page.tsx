@@ -6,7 +6,7 @@ import { ProfileForm } from "@/components/profile-form";
 import { toValues } from "@/components/onboarding";
 import { AlertsToggle, GmailControls, UpgradeButton } from "@/components/settings-client";
 import { SettingsResume } from "@/components/settings-resume";
-import type { Profile } from "@/lib/types";
+import { getProfile } from "@/lib/profile";
 
 export const metadata = { title: "Settings" };
 
@@ -26,7 +26,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const { gmail: gmailStatus } = await searchParams;
   const { supabase, user } = await getUser();
   const [{ data: profile }, { data: gmail }, usage] = await Promise.all([
-    supabase.from("profiles").select("*").eq("id", user!.id).single<Profile>(),
+    getProfile(user!.id).then((data) => ({ data })),
     createAdminClient().from("gmail_tokens").select("email").eq("user_id", user!.id).maybeSingle(),
     getUsage(supabase, user!.id),
   ]);

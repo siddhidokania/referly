@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
+import { getProfile } from "@/lib/profile";
+import { errorMessage } from "@/lib/errors";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, sourcesConfigured } from "@/lib/jobs";
-import type { Profile } from "@/lib/types";
 
 export const maxDuration = 60;
 
 export async function POST() {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const src = sourcesConfigured();
@@ -15,7 +16,7 @@ export async function POST() {
     return NextResponse.json({ error: "No job sources configured. Add SERPAPI_KEY or RAPIDAPI_KEY." }, { status: 500 });
   }
 
-  const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single<Profile>();
+  const { data: profile } = await getProfile(user.id).then((data) => ({ data }));
   if (!profile?.parsed) return NextResponse.json({ error: "Upload your resume first." }, { status: 400 });
 
   try {
@@ -30,9 +31,20 @@ export async function POST() {
         );
       if (error) throw error;
     }
-    return NextResponse.json({ found: jobs.length });
+    if (!jobs.length) {
+      return NextResponse.json(
+        {
+          error: jobs.warnings.length
+            ? `No jobs found because the job search failed: ${jobs.warnings.join(" · ")}`
+            : "No jobs found for your roles this week. Try broader role names (e.g. Software Engineer) or add a preferred location like Bengaluru or Remote.",
+          found: 0,
+        },
+        { status: jobs.warnings.length ? 502 : 200 },
+      );
+    }
+    return NextResponse.json({ found: jobs.length, warnings: jobs.warnings });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Search failed" }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(e, "Search failed") }, { status: 500 });
   }
 }

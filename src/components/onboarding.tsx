@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import type { ParsedResume, Profile } from "@/lib/types";
 import { ResumeUpload } from "./resume-upload";
@@ -8,7 +7,6 @@ import { ProfileForm, type ProfileValues } from "./profile-form";
 import { Badge, Card, cx } from "./ui";
 
 export function Onboarding({ profile }: { profile: Profile }) {
-  const router = useRouter();
   const [parsed, setParsed] = useState<ParsedResume | null>(profile.parsed);
   const [values, setValues] = useState<ProfileValues>(toValues(profile));
   const step = parsed ? 2 : 1;
@@ -78,8 +76,11 @@ export function Onboarding({ profile }: { profile: Profile }) {
                 initial={values}
                 submitLabel="Find my jobs"
                 onSaved={() => {
-                  router.push("/dashboard?refresh=1");
-                  router.refresh();
+                  // A full page load on purpose: the client router could reuse the earlier
+                  // "/dashboard -> /onboarding" redirect from before the profile was saved,
+                  // and router.push + router.refresh could leave the user on this page.
+                  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                  window.location.assign("/dashboard?refresh=1");
                 }}
               />
             </Card>

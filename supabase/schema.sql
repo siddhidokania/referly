@@ -162,3 +162,13 @@ alter table public.jobs add column if not exists poster_name text;
 -- ---------------------------------------------------------------------------
 alter table public.profiles add column if not exists alerts_enabled boolean default true;
 alter table public.profiles add column if not exists alerts_last_run_at timestamptz;
+
+-- ---------------------------------------------------------------------------
+-- Table access for the API roles. Newer Supabase projects don't grant this
+-- automatically. Row level security above still limits users to their own rows.
+-- ---------------------------------------------------------------------------
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+grant usage, select on all sequences in schema public to authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to authenticated, service_role;
+alter default privileges in schema public grant usage, select on sequences to authenticated, service_role;

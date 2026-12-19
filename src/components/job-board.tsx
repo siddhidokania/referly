@@ -77,10 +77,22 @@ export function JobBoard({
   const refresh = useCallback(async () => {
     setRefreshing(true);
     setRefreshError(null);
-    const res = await fetch("/api/jobs/refresh", { method: "POST" });
-    const data = await res.json();
+    let res: Response;
+    let data: { error?: string; found?: number } = {};
+    try {
+      res = await fetch("/api/jobs/refresh", { method: "POST", signal: AbortSignal.timeout(120_000) });
+      data = await res.json().catch(() => ({}));
+    } catch (e) {
+      setRefreshing(false);
+      return setRefreshError(
+        e instanceof DOMException && e.name === "TimeoutError"
+          ? "The job search took more than 2 minutes and was stopped. Try again, or use fewer roles and locations."
+          : "Couldn't reach the server. Check that it's still running, then try again.",
+      );
+    }
     setRefreshing(false);
-    if (!res.ok) return setRefreshError(data.error);
+    if (!res.ok) return setRefreshError(data.error ?? `Job search failed (server error ${res.status}). Check the terminal running the app for details.`);
+    if (data.error) setRefreshError(data.error); // ran fine but found nothing
     router.replace("/dashboard");
     router.refresh();
   }, [router]);

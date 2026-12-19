@@ -4,6 +4,8 @@ import mammoth from "mammoth";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiEnabled, parseResume } from "@/lib/ai";
+import { errorMessage } from "@/lib/errors";
+import { getProfile, saveProfile } from "@/lib/profile";
 
 export const maxDuration = 60;
 
@@ -26,7 +28,7 @@ async function toText(file: File): Promise<string> {
 }
 
 export async function POST(req: Request) {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const form = await req.formData();
@@ -35,7 +37,16 @@ export async function POST(req: Request) {
   if (file.size > MAX_BYTES) return NextResponse.json({ error: "File is larger than 5 MB" }, { status: 400 });
 
   try {
-    const text = (await toText(file)).trim();
+    let text: string;
+    try {
+      text = (await toText(file)).trim();
+    } catch (e) {
+      console.error("Reading the resume file failed", e);
+      return NextResponse.json(
+        { error: `We couldn't read this file (${errorMessage(e, "unknown error")}). Try saving it again as a PDF or DOCX.` },
+        { status: 400 },
+      );
+    }
     if (text.length < 200) {
       return NextResponse.json(
         { error: "We couldn't read text from this file. If it's a scanned PDF, export it as text-based PDF." },
@@ -46,16 +57,16 @@ export async function POST(req: Request) {
     const ext = file.name.split(".").pop()?.toLowerCase() ?? "pdf";
     const path = `${user.id}/resume.${ext}`;
     const admin = createAdminClient();
-    await admin.storage.from("resumes").upload(path, file, { upsert: true, contentType: file.type || undefined });
+    const { error: storageError } = await admin.storage.from("resumes").upload(path, file, { upsert: true, contentType: file.type || undefined });
+    if (storageError) throw storageError;
 
     const parsed = await parseResume(text);
 
-    const { data: current } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+    const current = await getProfile(user.id);
     const linkedin = text.match(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+/i)?.[0];
     const github = text.match(/(?:https?:\/\/)?github\.com\/[A-Za-z0-9_-]+/i)?.[0];
     const https = (u?: string) => (u ? (u.startsWith("http") ? u : `https://${u}`) : null);
     const update = {
-      id: user.id,
       email: current?.email ?? user.email,
       resume_path: path,
       resume_text: text,
@@ -69,12 +80,11 @@ export async function POST(req: Request) {
       target_roles: current?.target_roles?.length ? current.target_roles : parsed.suggested_roles.slice(0, 3),
       updated_at: new Date().toISOString(),
     };
-    const { error } = await supabase.from("profiles").upsert(update);
-    if (error) throw error;
+    await saveProfile(user.id, update, user.email);
 
-    return NextResponse.json({ parsed, profile: update, ai: aiEnabled() });
+    return NextResponse.json({ parsed, profile: { id: user.id, ...update }, ai: aiEnabled() });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(e, "Upload failed") }, { status: 500 });
   }
 }

@@ -20,3 +20,6 @@ create table if not exists public.company_cache (
   updated_at timestamptz default now()
 );
 alter table public.company_cache enable row level security;
+
+-- Table access for the API roles (newer Supabase projects don't grant it automatically).
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;

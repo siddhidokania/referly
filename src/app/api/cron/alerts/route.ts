@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { errorMessage } from "@/lib/errors";
 import { timingSafeEqual } from "crypto";
 import { runDueAlerts } from "@/lib/alerts";
 
@@ -26,7 +27,7 @@ async function handle(req: Request) {
     });
   } catch (e) {
     console.error(e);
-    return NextResponse.json({ error: e instanceof Error ? e.message : "Alert run failed" }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(e, "Alert run failed") }, { status: 500 });
   }
 }
 
