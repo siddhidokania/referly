@@ -11,6 +11,8 @@ export type Contact = {
   linkedin_url?: string | null;
   /** True when the address is a pattern guess that wasn't verified. */
   guessed?: boolean;
+  /** A company inbox (careers@, hr@, hello@) rather than a person: gets an application, not a referral ask. */
+  inbox?: boolean;
 };
 
 type HunterEmail = {

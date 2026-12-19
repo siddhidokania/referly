@@ -74,7 +74,7 @@ export type Application = {
   contact_position: string | null;
   subject: string | null;
   body: string | null;
-  status: "draft" | "sent" | "failed";
+  status: "working" | "draft" | "sent" | "failed";
   error: string | null;
   sent_at: string | null;
   created_at: string;
