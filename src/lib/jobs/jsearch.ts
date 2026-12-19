@@ -1,6 +1,7 @@
 import "server-only";
 import type { RawJob } from "../types";
 import { domainFromUrl, hashId } from "./util";
+import type { ExperienceLevel } from "../experience";
 
 type JSearchJob = {
   job_id: string;
@@ -21,7 +22,7 @@ type JSearchJob = {
 };
 
 /** JSearch (RapidAPI): aggregated listings from LinkedIn, Indeed, Glassdoor and others. */
-export async function searchJSearch(query: string, location: string | null): Promise<RawJob[]> {
+export async function searchJSearch(query: string, location: string | null, level?: ExperienceLevel): Promise<RawJob[]> {
   const key = process.env.RAPIDAPI_KEY;
   if (!key) return [];
   const params = new URLSearchParams({
@@ -30,6 +31,10 @@ export async function searchJSearch(query: string, location: string | null): Pro
     num_pages: "1",
     date_posted: "week",
   });
+  // JSearch can filter by experience itself.
+  if (level === "student") params.set("employment_types", "INTERN");
+  if (level === "student" || level === "fresher" || level === "0-1") params.set("job_requirements", "no_experience,under_3_years_experience");
+  else if (level === "1-3") params.set("job_requirements", "under_3_years_experience,more_than_3_years_experience");
   const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
     headers: { "X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com" },
     cache: "no-store",

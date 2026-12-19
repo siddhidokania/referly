@@ -10,6 +10,8 @@ export type ParsedResume = {
   suggested_roles: string[];
   experience: { company: string; title: string; start: string; end: string; highlights: string[] }[];
   education: { institution: string; degree: string; year: string }[];
+  /** Chosen by the user in the form (student, fresher, 0-1, 1-3, ...). Stored here so no schema change is needed. */
+  experience_level?: import("./experience").ExperienceLevel;
 };
 
 export type Profile = {

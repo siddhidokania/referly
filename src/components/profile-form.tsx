@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Alert, Button, Field, Input, Select, Spinner } from "./ui";
 import type { ProfileValues } from "@/lib/profile-values";
+import { LEVELS, type ExperienceLevel } from "@/lib/experience";
 
 export type { ProfileValues };
 
@@ -22,7 +23,6 @@ export function ProfileForm({
     roles: initial.target_roles.join(", "),
     locations: initial.preferred_locations.join(", "),
     skillText: initial.skills.join(", "),
-    years: initial.experience_years == null ? "" : String(initial.experience_years),
   });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ tone: "neutral" | "error"; text: string } | null>(null);
@@ -45,7 +45,7 @@ export function ProfileForm({
         team_size: v.team_size,
         remote_ok: v.remote_ok,
         skills: split(v.skillText),
-        experience_years: v.years.trim() === "" ? null : Number(v.years),
+        experience_level: v.experience_level,
         linkedin_url: v.linkedin_url.trim(),
         portfolio_url: v.portfolio_url.trim(),
         resume_url: v.resume_url.trim(),
@@ -75,19 +75,18 @@ export function ProfileForm({
       <Field label="Roles you want" hint="Comma separated, up to 3 work best. e.g. Frontend Engineer, React Developer">
         <Input value={v.roles} onChange={(e) => setV({ ...v, roles: e.target.value })} required />
       </Field>
-      <div className="grid gap-5 sm:grid-cols-[1fr_10rem]">
+      <div className="grid gap-5 sm:grid-cols-[1fr_13rem]">
         <Field label="Your skills" hint="Comma separated. Used to match jobs and in your emails.">
           <Input value={v.skillText} onChange={(e) => setV({ ...v, skillText: e.target.value })} />
         </Field>
-        <Field label="Years of experience">
-          <Input
-            type="number"
-            min={0}
-            max={60}
-            step={0.5}
-            value={v.years}
-            onChange={(e) => setV({ ...v, years: e.target.value })}
-          />
+        <Field label="Experience" hint="We only show jobs you qualify for.">
+          <Select value={v.experience_level} onChange={(e) => setV({ ...v, experience_level: e.target.value as ExperienceLevel })}>
+            {LEVELS.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
         </Field>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">

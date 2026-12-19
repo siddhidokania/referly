@@ -5,6 +5,7 @@ import type { ParsedResume, Profile } from "@/lib/types";
 import { ResumeUpload } from "./resume-upload";
 import { ProfileForm } from "./profile-form";
 import { toValues, type ProfileValues } from "@/lib/profile-values";
+import { levelFromYears } from "@/lib/experience";
 import { Badge, Card, cx } from "./ui";
 
 export function Onboarding({ profile }: { profile: Profile }) {
@@ -53,6 +54,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
               target_roles: (prof.target_roles as string[]) ?? v.target_roles,
               skills: p.skills,
               experience_years: p.total_experience_years,
+              experience_level: p.experience_level ?? levelFromYears(p.total_experience_years),
             }));
           }}
         />
