@@ -3,7 +3,7 @@ import { extractText, getDocumentProxy } from "unpdf";
 import mammoth from "mammoth";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { parseResume } from "@/lib/ai";
+import { aiEnabled, parseResume } from "@/lib/ai";
 
 export const maxDuration = 60;
 
@@ -67,7 +67,7 @@ export async function POST(req: Request) {
     const { error } = await supabase.from("profiles").upsert(update);
     if (error) throw error;
 
-    return NextResponse.json({ parsed, profile: update });
+    return NextResponse.json({ parsed, profile: update, ai: aiEnabled() });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "Upload failed" }, { status: 500 });

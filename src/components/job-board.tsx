@@ -19,7 +19,12 @@ function subscribeReview(cb: () => void) {
   };
 }
 
-type ApplyState = { status: "idle" | "working" | "sent" | "draft" | "error"; message?: string; application?: Application };
+type ApplyState = {
+  status: "idle" | "working" | "sent" | "draft" | "error" | "need_contact";
+  message?: string;
+  application?: Application;
+};
+type ManualContact = { contactEmail: string; contactName?: string; contactPosition?: string };
 
 export function JobBoard({
   jobs,
@@ -51,7 +56,7 @@ export function JobBoard({
     return init;
   });
 
-  const review = useSyncExternalStore(subscribeReview, () => localStorage.getItem(REVIEW_KEY) === "1", () => false);
+  const review = useSyncExternalStore(subscribeReview, () => localStorage.getItem(REVIEW_KEY) !== "0", () => true);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -83,16 +88,18 @@ export function JobBoard({
     );
   }, [jobs, query, source, minScore]);
 
-  async function apply(job: Job) {
+  async function apply(job: Job, manual?: ManualContact) {
     setStates((s) => ({ ...s, [job.id]: { status: "working" } }));
     const res = await fetch("/api/apply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jobId: job.id, autoSend: !review }),
+      // A typed-in contact always opens the draft first, so the user sees who it goes to.
+      body: JSON.stringify({ jobId: job.id, autoSend: !review && !manual, ...manual }),
     });
     const data = await res.json();
     if (!res.ok) {
-      setStates((s) => ({ ...s, [job.id]: { status: "error", message: data.error, application: data.application } }));
+      const status = data.code === "need_contact" ? "need_contact" : "error";
+      setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: data.application } }));
       return;
     }
     const a = data.application as Application;
@@ -215,6 +222,13 @@ export function JobBoard({
                   </div>
                 </div>
                 {st.status === "error" && st.message && <p className="mt-3 pl-14 text-sm text-red-600">{st.message}</p>}
+                {st.status === "need_contact" && (
+                  <ContactForm
+                    message={st.message}
+                    onCancel={() => setStates((s) => ({ ...s, [job.id]: { status: "idle" } }))}
+                    onSubmit={(c) => apply(job, c)}
+                  />
+                )}
                 {st.status === "sent" && st.application && (
                   <p className="mt-3 pl-14 text-sm text-zinc-500">
                     Referral request sent to {st.application.contact_name || st.application.contact_email}
@@ -279,6 +293,12 @@ function ApplyButton({
         Sent
       </span>
     );
+  if (state.status === "need_contact")
+    return (
+      <span className="inline-flex h-9 items-center rounded-lg bg-zinc-100 px-3 text-sm font-medium text-zinc-600">
+        Add contact
+      </span>
+    );
   if (state.status === "draft")
     return (
       <Button variant="secondary" className="h-9" onClick={onReview}>
@@ -297,6 +317,46 @@ function ApplyButton({
         "Apply"
       )}
     </Button>
+  );
+}
+
+function ContactForm({
+  message,
+  onCancel,
+  onSubmit,
+}: {
+  message?: string;
+  onCancel: () => void;
+  onSubmit: (c: ManualContact) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [position, setPosition] = useState("");
+  return (
+    <form
+      className="mt-3 space-y-3 rounded-lg border border-zinc-200 p-4 md:ml-14"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSubmit({ contactEmail: email.trim(), contactName: name.trim() || undefined, contactPosition: position.trim() || undefined });
+      }}
+    >
+      <p className="text-sm text-zinc-600">
+        {message} Tip: find an employee or recruiter on LinkedIn, then guess their work email (often firstname@company.com).
+      </p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Input type="email" required placeholder="Email, e.g. priya@acme.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input placeholder="Their name (optional)" value={name} onChange={(e) => setName(e.target.value)} />
+        <Input placeholder="Their role (optional)" value={position} onChange={(e) => setPosition(e.target.value)} />
+      </div>
+      <div className="flex gap-2">
+        <Button type="submit" className="h-9">
+          Write email
+        </Button>
+        <Button type="button" variant="ghost" className="h-9" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 

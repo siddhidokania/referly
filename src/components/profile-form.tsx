@@ -11,6 +11,8 @@ export type ProfileValues = {
   current_location: string;
   team_size: "any" | "startup" | "small" | "mid" | "large";
   remote_ok: boolean;
+  skills: string[];
+  experience_years: number | null;
 };
 
 const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
@@ -28,6 +30,8 @@ export function ProfileForm({
     ...initial,
     roles: initial.target_roles.join(", "),
     locations: initial.preferred_locations.join(", "),
+    skillText: initial.skills.join(", "),
+    years: initial.experience_years == null ? "" : String(initial.experience_years),
   });
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ tone: "neutral" | "error"; text: string } | null>(null);
@@ -47,6 +51,8 @@ export function ProfileForm({
         current_location: v.current_location,
         team_size: v.team_size,
         remote_ok: v.remote_ok,
+        skills: split(v.skillText),
+        experience_years: v.years.trim() === "" ? null : Number(v.years),
       }),
     });
     const data = await res.json();
@@ -69,6 +75,21 @@ export function ProfileForm({
       <Field label="Roles you want" hint="Comma separated, up to 3 work best. e.g. Frontend Engineer, React Developer">
         <Input value={v.roles} onChange={(e) => setV({ ...v, roles: e.target.value })} required />
       </Field>
+      <div className="grid gap-5 sm:grid-cols-[1fr_10rem]">
+        <Field label="Your skills" hint="Comma separated. Used to match jobs and in your emails.">
+          <Input value={v.skillText} onChange={(e) => setV({ ...v, skillText: e.target.value })} />
+        </Field>
+        <Field label="Years of experience">
+          <Input
+            type="number"
+            min={0}
+            max={60}
+            step={0.5}
+            value={v.years}
+            onChange={(e) => setV({ ...v, years: e.target.value })}
+          />
+        </Field>
+      </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <Field label="Preferred locations" hint="Comma separated. e.g. Bengaluru, Pune">
           <Input value={v.locations} onChange={(e) => setV({ ...v, locations: e.target.value })} />
