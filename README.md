@@ -1,8 +1,8 @@
 # Referly
 
-Upload your resume once. Referly finds fresh job openings that match it, and with one click finds a person at the company, writes a personal referral request, and sends it from your own Gmail.
+Upload your resume once. Referly shows matching jobs as cards. Swipe right or tap **Apply** and it does the rest: finds a person at the company who could refer you, writes a referral email for that job and your resume, sends it from your Gmail with your resume attached, and fills the job's Google Form. When an application needs your final click (LinkedIn, Naukri, a company careers page, or a form question only you can answer), it tells you and gives you the link.
 
-**Stack:** Next.js 16 (App Router) · Supabase (auth, Postgres, storage) · Claude (resume parsing, LinkedIn post reading, email writing) · SerpAPI (Google Jobs + LinkedIn hiring posts) · JSearch · Hunter.io · Gmail API · Razorpay subscriptions.
+**Stack:** Next.js 16 (App Router) · Supabase (auth, Postgres, storage) · Google Gemini (free) or Claude (optional) · SerpAPI (Google Jobs, LinkedIn hiring posts, finding referrers) · JSearch · Hunter.io (optional) · Gmail API · Razorpay subscriptions.
 
 ## What's in it
 
@@ -13,8 +13,14 @@ Upload your resume once. Referly finds fresh job openings that match it, and wit
 | Preferences: roles, locations, current location, team size, remote | `src/components/profile-form.tsx` |
 | Job discovery: Google Jobs, JSearch, public LinkedIn hiring posts | `src/lib/jobs/` |
 | Ranking against the profile (title, skills, location, recency, team size) | `src/lib/jobs/rank.ts` |
-| One-click apply: contact finder + AI email + Gmail send | `src/app/api/apply`, `src/lib/contacts.ts`, `src/lib/gmail.ts` |
-| Optional "Review before sending" with editable draft | `src/components/review-dialog.tsx` |
+| Swipeable job cards (swipe right / tap Apply / → key; swipe left to skip) | `src/components/swipe-deck.tsx` |
+| One-click apply pipeline | `src/app/api/apply/route.ts` |
+| Free referrer finder: public LinkedIn profiles via Google search + email-pattern guess | `src/lib/referrer.ts` (Hunter used first if configured: `src/lib/contacts.ts`) |
+| Referral email written for the job description and resume, sent from Gmail with resume attached | `src/lib/ai.ts`, `src/lib/gmail.ts`, `src/lib/apply.ts` |
+| Google Form auto-fill and submit; prefilled link when the user must finish | `src/lib/forms.ts` |
+| "Needs your click" list and browser notifications | `src/components/actions-panel.tsx` |
+| AI provider switch (Gemini free / Claude / none) | `src/lib/llm.ts` |
+| Optional "Review emails before sending" with editable draft | `src/components/review-dialog.tsx` |
 | 10 free applications, then ₹199 / 2 weeks, 25 emails/day cap | `src/lib/billing.ts`, `src/app/api/billing/` |
 
 LinkedIn and Naukri are never scraped directly. Their listings arrive through Google Jobs and JSearch, and LinkedIn hiring posts are found through Google search results.
@@ -31,27 +37,40 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`.
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before the auto-apply update? Run `supabase/update-2-auto-apply.sql` once instead.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".
 
-### 3. Claude
+### 3. AI: free Gemini key (recommended)
 
-Optional. Create an API key at [console.anthropic.com](https://console.anthropic.com) and set `ANTHROPIC_API_KEY`.
+1. Go to [aistudio.google.com](https://aistudio.google.com) and sign in with a Google account.
+2. Click **Get API key** → **Create API key** (it creates a Google Cloud project for you if needed).
+3. Copy the key into `GEMINI_API_KEY` in `.env.local` and restart `npm run dev`.
 
-Without a key the app still works: resume text is pulled out of the PDF/DOCX/TXT and skills are found by keyword (the user checks and edits them in the profile form), LinkedIn posts are read with simple patterns, and referral emails come from a template the user can edit before sending. If a Claude call fails (for example no credits), the app falls back the same way.
+No card is needed. The free tier has per-minute and per-day request limits (see your limits in AI Studio); each Apply uses one or two requests. If Google renames the model, set `GEMINI_MODEL`.
+
+Claude is used instead when `ANTHROPIC_API_KEY` is set (paid). With no AI key the app still works: simple resume parsing, a template email, and keyword-based form filling. If an AI call fails (limit reached, bad key), the app falls back the same way.
 
 ### 4. Job sources
 
-- [SerpAPI](https://serpapi.com) → `SERPAPI_KEY` (Google Jobs and LinkedIn post search).
+- [SerpAPI](https://serpapi.com) → `SERPAPI_KEY` (Google Jobs, LinkedIn post search, and the free referrer finder).
 - [RapidAPI JSearch](https://rapidapi.com/letscrape-6bRBa3QguO5/api/jsearch) → `RAPIDAPI_KEY`.
 
 One of the two is enough to start; both give the best coverage.
 
 ### 5. Contact finder
 
-Optional. [Hunter.io](https://hunter.io) → `HUNTER_API_KEY`. Without it, Apply asks the user to type the email of someone at the company. Each apply uses one domain search plus up to three verifications.
+Free by default, using `SERPAPI_KEY`. On Apply it:
+
+1. finds the company's email domain (from the job link, or one Google search),
+2. checks the domain accepts email (DNS MX lookup),
+3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a recruiter or someone in the same function (no LinkedIn login or scraping),
+4. guesses the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown).
+
+Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches. **The email is a guess and isn't verified** (free verification would need SMTP checks, which home connections and most hosts block and which can hurt your sender reputation). Referly sends to one best guess only, never several, and shows "guessed" next to it.
+
+Optional: [Hunter.io](https://hunter.io) → `HUNTER_API_KEY` for verified emails. It's tried first, and the free finder is the fallback.
 
 ### 6. Gmail sending
 
@@ -85,7 +104,13 @@ Vercel works out of the box: import the repo, add the same environment variables
 ## Rules the app follows
 
 - Sends at most `DAILY_SEND_LIMIT` (default 25) emails per user per day, so Gmail accounts don't get flagged.
-- Every email ends with an opt-out line, and only goes to addresses that pass verification.
+- Every email ends with an opt-out line. Each referral goes to one person only.
+
+## What can't be fully automatic
+
+- **LinkedIn Easy Apply, Naukri, Indeed, Workday, Greenhouse, Lever and most careers pages** need a login, a captcha, or a real browser. Referly sends the referral email and adds the job to "Needs your click" with the link.
+- **Google Forms** are filled and submitted automatically when every required question can be answered truthfully from the profile. Forms that need a Google sign-in, have a file upload, or ask something only the user knows (salary, notice period, etc.) get a link with every known answer filled in, so the user checks it and presses Submit.
+- **Guessed emails can bounce.** Many bounces from one Gmail account can get it flagged as spam. Keep `DAILY_SEND_LIMIT` low (25 default; Gmail's own limit is about 500/day for personal accounts).
 - Gmail tokens live in a table with no user-facing access; only the server reads them.
 - To rename the product, change `APP_NAME` in `src/lib/config.ts`.
 
@@ -93,5 +118,6 @@ Vercel works out of the box: import the repo, add the same environment variables
 
 - Daily background job search and email digest (Supabase cron or Vercel cron calling `/api/jobs/refresh` per user).
 - Follow-up email a few days after no reply.
-- Attach the resume PDF to referral emails.
+- Browser extension to fill ATS forms (Greenhouse, Lever, Workday) in the user's own browser.
+- Bounce detection (needs the `gmail.readonly` scope, which requires Google's security review).
 - React Native app reusing the same API routes.

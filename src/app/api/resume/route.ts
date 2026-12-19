@@ -51,6 +51,9 @@ export async function POST(req: Request) {
     const parsed = await parseResume(text);
 
     const { data: current } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+    const linkedin = text.match(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+/i)?.[0];
+    const github = text.match(/(?:https?:\/\/)?github\.com\/[A-Za-z0-9_-]+/i)?.[0];
+    const https = (u?: string) => (u ? (u.startsWith("http") ? u : `https://${u}`) : null);
     const update = {
       id: user.id,
       email: current?.email ?? user.email,
@@ -61,6 +64,8 @@ export async function POST(req: Request) {
       phone: current?.phone || parsed.phone,
       current_location: current?.current_location || parsed.location || null,
       experience_years: parsed.total_experience_years,
+      linkedin_url: current?.linkedin_url || https(linkedin),
+      portfolio_url: current?.portfolio_url || https(github),
       target_roles: current?.target_roles?.length ? current.target_roles : parsed.suggested_roles.slice(0, 3),
       updated_at: new Date().toISOString(),
     };

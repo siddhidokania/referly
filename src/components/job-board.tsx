@@ -6,9 +6,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import type { Application, Job } from "@/lib/types";
 import { SOURCE_LABEL, timeAgo } from "@/lib/format";
 import { ReviewDialog } from "./review-dialog";
+import { SwipeDeck } from "./swipe-deck";
+import { ActionsPanel } from "./actions-panel";
 import { Alert, Button, Card, Input, Select, Spinner, cx } from "./ui";
 
+// Off by default: Apply sends the referral email straight away. Users can turn on review.
 const REVIEW_KEY = "review_before_send";
+const VIEW_KEY = "job_view";
 const REVIEW_EVENT = "review-pref";
 function subscribeReview(cb: () => void) {
   window.addEventListener(REVIEW_EVENT, cb);
@@ -51,12 +55,24 @@ export function JobBoard({
   const [states, setStates] = useState<Record<string, ApplyState>>(() => {
     const init: Record<string, ApplyState> = {};
     for (const a of applications) {
-      if (a.job_id) init[a.job_id] = { status: a.status === "sent" ? "sent" : a.status === "draft" ? "draft" : "error", application: a, message: a.error ?? undefined };
+      if (!a.job_id || init[a.job_id]) continue; // newest first
+      const status = a.status === "sent" ? "sent" : !a.contact_email ? "need_contact" : a.status === "draft" ? "draft" : "error";
+      init[a.job_id] = { status, application: a, message: status === "need_contact" ? `Add the email of someone at ${a.company} to send the referral request.` : a.error ?? undefined };
     }
     return init;
   });
 
-  const review = useSyncExternalStore(subscribeReview, () => localStorage.getItem(REVIEW_KEY) !== "0", () => true);
+  const review = useSyncExternalStore(subscribeReview, () => localStorage.getItem(REVIEW_KEY) === "1", () => false);
+  const view = useSyncExternalStore(subscribeReview, () => (localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards"), () => "cards" as const);
+  const setView = (v: "cards" | "list") => {
+    localStorage.setItem(VIEW_KEY, v);
+    window.dispatchEvent(new Event(REVIEW_EVENT));
+  };
+  const [skipped, setSkipped] = useState<Set<string>>(() => new Set());
+  const [recent, setRecent] = useState<string[]>([]);
+  const [actions, setActions] = useState<Application[]>(() =>
+    applications.filter((a) => a.form_status === "needs_click" && !a.action_done),
+  );
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -89,6 +105,8 @@ export function JobBoard({
   }, [jobs, query, source, minScore]);
 
   async function apply(job: Job, manual?: ManualContact) {
+    askNotificationPermission();
+    setRecent((r) => [job.id, ...r.filter((id) => id !== job.id)].slice(0, 8));
     setStates((s) => ({ ...s, [job.id]: { status: "working" } }));
     const res = await fetch("/api/apply", {
       method: "POST",
@@ -96,10 +114,17 @@ export function JobBoard({
       // A typed-in contact always opens the draft first, so the user sees who it goes to.
       body: JSON.stringify({ jobId: job.id, autoSend: !review && !manual, ...manual }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({ error: "Something went wrong" }));
+    const app = data.application as Application | undefined;
+    if (app?.form_status === "needs_click" && !app.action_done) {
+      setActions((list) => [app, ...list.filter((x) => x.id !== app.id)]);
+      notify(`Finish applying: ${job.title}`, app.form_note ?? `${job.company} needs your click to finish the application.`);
+    } else if (app?.form_status === "submitted") {
+      notify(`Applied: ${job.title}`, app.form_note ?? "Application form submitted.");
+    }
     if (!res.ok) {
       const status = data.code === "need_contact" ? "need_contact" : "error";
-      setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: data.application } }));
+      setStates((s) => ({ ...s, [job.id]: { status, message: data.error, application: app } }));
       return;
     }
     const a = data.application as Application;
@@ -114,6 +139,14 @@ export function JobBoard({
 
   const blocked = !gmailConnected || !canSend;
 
+  async function skip(job: Job) {
+    setSkipped((s) => new Set(s).add(job.id));
+    await fetch(`/api/jobs/${job.id}/skip`, { method: "POST" }).catch(() => {});
+  }
+
+  const deck = filtered.filter((j) => !states[j.id] && !skipped.has(j.id));
+  const recentJobs = recent.map((id) => jobs.find((j) => j.id === id)).filter((j): j is Job => Boolean(j));
+
   return (
     <div>
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
@@ -123,11 +156,26 @@ export function JobBoard({
             {jobs.length ? `${jobs.length} recent openings, best fit first.` : "We'll search as soon as your profile is ready."}
           </p>
         </div>
-        <Button variant="secondary" onClick={refresh} disabled={refreshing}>
-          {refreshing ? <Spinner /> : <RefreshIcon />}
-          {refreshing ? "Searching…" : "Find new jobs"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-lg border border-zinc-200 p-0.5 text-sm">
+            {(["cards", "list"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => setView(v)}
+                className={cx("rounded-md px-3 py-1.5 capitalize", view === v ? "bg-zinc-900 text-white" : "text-zinc-600 hover:text-zinc-900")}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+          <Button variant="secondary" onClick={refresh} disabled={refreshing}>
+            {refreshing ? <Spinner /> : <RefreshIcon />}
+            {refreshing ? "Searching…" : "Find new jobs"}
+          </Button>
+        </div>
       </div>
+
+      <ActionsPanel items={actions} onDone={(id) => setActions((list) => list.filter((a) => a.id !== id))} />
 
       <div className="mb-6 space-y-3">
         {!gmailConnected && (
@@ -172,7 +220,7 @@ export function JobBoard({
             }}
             className="h-4 w-4 rounded border-zinc-300 accent-zinc-900"
           />
-          Review before sending
+          Review emails before sending
         </label>
       </div>
 
@@ -182,6 +230,43 @@ export function JobBoard({
           <p className="mt-4 text-sm font-medium text-zinc-900">Searching job boards, Google Jobs and LinkedIn posts…</p>
           <p className="mt-1 text-sm text-zinc-500">This takes up to a minute the first time.</p>
         </Card>
+      ) : view === "cards" ? (
+        <div className="space-y-8">
+          <SwipeDeck
+            jobs={deck}
+            disabled={blocked && !review}
+            disabledReason={!gmailConnected ? "Connect Gmail in Settings to apply." : limitReason}
+            onApply={(job) => apply(job)}
+            onSkip={skip}
+          />
+          {recentJobs.length > 0 && (
+            <Card className="divide-y divide-zinc-100">
+              <p className="px-5 py-3 text-xs font-medium uppercase tracking-wide text-zinc-400">Just applied</p>
+              {recentJobs.map((job) => {
+                const st = states[job.id] ?? { status: "idle" };
+                return (
+                  <div key={job.id} className="px-5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-zinc-900">{job.title}</p>
+                        <p className="truncate text-sm text-zinc-500">{job.company}</p>
+                      </div>
+                      <ApplyButton state={st} disabled={blocked && !review} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
+                    </div>
+                    <StatusLine state={st} job={job} />
+                    {st.status === "need_contact" && (
+                      <ContactForm
+                        message={st.message}
+                        onCancel={() => setStates((s) => ({ ...s, [job.id]: { status: "idle" } }))}
+                        onSubmit={(c) => apply(job, c)}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+            </Card>
+          )}
+        </div>
       ) : filtered.length === 0 ? (
         <Card className="px-6 py-16 text-center">
           <p className="text-sm font-medium text-zinc-900">No jobs match these filters</p>
@@ -221,27 +306,15 @@ export function JobBoard({
                     <ApplyButton state={st} disabled={blocked && !review} onApply={() => apply(job)} onReview={() => st.application && setDialog(st.application)} />
                   </div>
                 </div>
-                {st.status === "error" && st.message && <p className="mt-3 pl-14 text-sm text-red-600">{st.message}</p>}
+                <div className="pl-14">
+                  <StatusLine state={st} job={job} />
+                </div>
                 {st.status === "need_contact" && (
                   <ContactForm
                     message={st.message}
                     onCancel={() => setStates((s) => ({ ...s, [job.id]: { status: "idle" } }))}
                     onSubmit={(c) => apply(job, c)}
                   />
-                )}
-                {st.status === "sent" && st.application && (
-                  <p className="mt-3 pl-14 text-sm text-zinc-500">
-                    Referral request sent to {st.application.contact_name || st.application.contact_email}
-                    {st.application.contact_position ? ` (${st.application.contact_position})` : ""}.
-                    {job.apply_url && (
-                      <>
-                        {" "}
-                        <a href={job.apply_url} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline underline-offset-2">
-                          Finish the application
-                        </a>
-                      </>
-                    )}
-                  </p>
                 )}
                 {expanded && (
                   <div className="mt-4 rounded-lg bg-zinc-50 p-4 pl-14 text-sm leading-6 text-zinc-600 md:ml-14 md:pl-4">
@@ -269,6 +342,62 @@ export function JobBoard({
           }}
         />
       )}
+    </div>
+  );
+}
+
+function askNotificationPermission() {
+  if (typeof Notification !== "undefined" && Notification.permission === "default") void Notification.requestPermission();
+}
+
+function notify(title: string, body: string) {
+  if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  try {
+    new Notification(title, { body });
+  } catch {
+    // Some mobile browsers only allow notifications from a service worker.
+  }
+}
+
+function StatusLine({ state, job }: { state: ApplyState; job: Job }) {
+  const a = state.application;
+  if (state.status === "working")
+    return <p className="mt-2 text-sm text-zinc-500">Finding someone at {job.company}, writing your email and checking the application form…</p>;
+  const lines: React.ReactNode[] = [];
+  if (state.status === "sent" && a) {
+    lines.push(
+      <span key="sent">
+        Referral request sent to {a.contact_name || a.contact_email}
+        {a.contact_position ? ` (${a.contact_position})` : ""}
+        {a.contact_linkedin && (
+          <>
+            {" "}
+            <a href={a.contact_linkedin} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              LinkedIn
+            </a>
+          </>
+        )}
+        {a.email_guessed ? ". The address is our best guess from the company's email format, so it may bounce." : "."}
+      </span>,
+    );
+  }
+  if (state.status === "error" && state.message) lines.push(<span key="err" className="text-red-600">{state.message}</span>);
+  if (a?.form_status === "submitted") lines.push(<span key="form">{a.form_note ?? "Application form submitted."}</span>);
+  if (a?.form_status === "needs_click" && a.form_url)
+    lines.push(
+      <span key="click">
+        {a.form_note}{" "}
+        <a href={a.form_url} target="_blank" rel="noreferrer" className="font-medium text-zinc-900 underline underline-offset-2">
+          Open and submit
+        </a>
+      </span>,
+    );
+  if (!lines.length) return null;
+  return (
+    <div className="mt-2 space-y-1 text-sm text-zinc-500">
+      {lines.map((l, i) => (
+        <p key={i}>{l}</p>
+      ))}
     </div>
   );
 }

@@ -27,6 +27,9 @@ export type Profile = {
   remote_ok: boolean;
   experience_years: number | null;
   onboarded: boolean;
+  linkedin_url: string | null;
+  portfolio_url: string | null;
+  resume_url: string | null;
 };
 
 export type JobSource = "google_jobs" | "jsearch" | "linkedin_post";
@@ -67,4 +70,18 @@ export type Application = {
   error: string | null;
   sent_at: string | null;
   created_at: string;
+  contact_linkedin: string | null;
+  contact_source: "hunter" | "web_search" | "manual" | null;
+  email_guessed: boolean | null;
+  form_status: FormStatus | null;
+  form_url: string | null;
+  form_note: string | null;
+  action_done: boolean | null;
 };
+
+/**
+ * submitted: we filled and submitted a Google Form.
+ * needs_click: the form is filled in (or ready to fill) but the user must open it and press Submit/Apply.
+ * none: no application form found (the referral email is the application).
+ */
+export type FormStatus = "submitted" | "needs_click" | "none" | "failed";

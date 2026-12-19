@@ -1,4 +1,5 @@
 import "server-only";
+import { findContactFree } from "./referrer";
 
 export type Contact = {
   email: string;
@@ -6,6 +7,10 @@ export type Contact = {
   last_name: string | null;
   position: string | null;
   confidence: number;
+  source: "hunter" | "web_search" | "manual";
+  linkedin_url?: string | null;
+  /** True when the address is a pattern guess that wasn't verified. */
+  guessed?: boolean;
 };
 
 type HunterEmail = {
@@ -38,8 +43,28 @@ export function hunterEnabled() {
   return Boolean(process.env.HUNTER_API_KEY?.trim());
 }
 
-/** Finds the best person at a company to ask for a referral, using Hunter.io. */
-export async function findContact(company: string, domain: string | null, jobTitle: string): Promise<Contact | null> {
+/**
+ * Finds the best person at a company to ask for a referral:
+ * Hunter.io when HUNTER_API_KEY is set (verified emails), otherwise the free
+ * web-search finder (public LinkedIn profiles + email pattern guess).
+ */
+export async function findContact(job: {
+  company: string;
+  company_domain: string | null;
+  apply_url: string | null;
+  title: string;
+}): Promise<Contact | null> {
+  if (hunterEnabled()) {
+    const c = await findContactHunter(job.company, job.company_domain, job.title).catch(() => null);
+    if (c) return c;
+  }
+  return findContactFree(job).catch((e) => {
+    console.error("Free contact finder failed", e);
+    return null;
+  });
+}
+
+async function findContactHunter(company: string, domain: string | null, jobTitle: string): Promise<Contact | null> {
   const key = process.env.HUNTER_API_KEY?.trim();
   if (!key) return null; // Hunter is optional: the user types the contact's email instead.
 
@@ -65,6 +90,7 @@ export async function findContact(company: string, domain: string | null, jobTit
         last_name: e.last_name,
         position: e.position,
         confidence: e.confidence,
+        source: "hunter",
       };
     }
   }

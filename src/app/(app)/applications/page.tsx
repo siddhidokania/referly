@@ -50,12 +50,19 @@ export default async function ApplicationsPage() {
                   <td className="px-5 py-4">
                     <p className="text-zinc-900">{a.contact_name || "—"}</p>
                     <p className="text-zinc-500">{a.contact_position || a.contact_email}</p>
+                    {a.email_guessed && <p className="text-xs text-zinc-400">Email guessed from company format</p>}
                   </td>
                   <td className="px-5 py-4">
                     <span className={cx("inline-flex rounded-md px-2 py-0.5 text-xs font-medium capitalize", STATUS[a.status])}>
                       {a.status}
                     </span>
                     {a.error && <p className="mt-1 max-w-48 text-xs text-red-600">{a.error}</p>}
+                    {a.form_status === "submitted" && <p className="mt-1 text-xs text-zinc-500">Form submitted</p>}
+                    {a.form_status === "needs_click" && a.form_url && (
+                      <a href={a.form_url} target="_blank" rel="noreferrer" className="mt-1 block text-xs text-zinc-900 underline underline-offset-2">
+                        {a.action_done ? "Form: done by you" : "Form needs your click"}
+                      </a>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-5 py-4 text-zinc-500">{timeAgo(a.sent_at ?? a.created_at)}</td>
                   <td className="px-5 py-4 text-right">

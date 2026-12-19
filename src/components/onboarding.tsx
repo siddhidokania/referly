@@ -101,5 +101,8 @@ export function toValues(p: Profile): ProfileValues {
     remote_ok: p.remote_ok ?? true,
     skills: p.parsed?.skills ?? [],
     experience_years: p.experience_years ?? p.parsed?.total_experience_years ?? null,
+    linkedin_url: p.linkedin_url ?? "",
+    portfolio_url: p.portfolio_url ?? "",
+    resume_url: p.resume_url ?? "",
   };
 }
