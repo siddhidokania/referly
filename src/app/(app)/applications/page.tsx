@@ -51,6 +51,7 @@ export default async function ApplicationsPage() {
                     <p className="text-zinc-900">{a.contact_name || "—"}</p>
                     <p className="text-zinc-500">{a.contact_position || a.contact_email}</p>
                     {a.email_guessed && <p className="text-xs text-zinc-400">Email guessed from company format</p>}
+                    {a.contact_source === "web_search" && a.email_guessed === false && <p className="text-xs text-zinc-400">Email checked before sending</p>}
                   </td>
                   <td className="px-5 py-4">
                     <span className={cx("inline-flex rounded-md px-2 py-0.5 text-xs font-medium capitalize", STATUS[a.status])}>

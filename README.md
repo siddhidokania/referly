@@ -16,7 +16,7 @@ Upload your resume once. Referly shows matching jobs as cards. Swipe right or ta
 | Ranking against the profile (title, skills, location, recency, team size) | `src/lib/jobs/rank.ts` |
 | Swipeable job cards (swipe right / tap Apply / → key; swipe left to skip) | `src/components/swipe-deck.tsx` |
 | One-click apply pipeline | `src/app/api/apply/route.ts` |
-| Free referrer finder: public LinkedIn profiles via Google search + email-pattern guess | `src/lib/referrer.ts` (Hunter used first if configured: `src/lib/contacts.ts`) |
+| Free referrer finder: current employees on the team via Google search + email format, checked before sending when a key is set | `src/lib/referrer.ts`, `src/lib/verify-email.ts` (Hunter used first if configured: `src/lib/contacts.ts`) |
 | Referral email written for the job description and resume, sent from Gmail with resume attached | `src/lib/ai.ts`, `src/lib/gmail.ts`, `src/lib/apply.ts` |
 | Google Form auto-fill and submit; prefilled link when the user must finish | `src/lib/forms.ts` |
 | "Needs your click" list and browser notifications | `src/components/actions-panel.tsx` |
@@ -66,10 +66,23 @@ Free by default, using `SERPAPI_KEY`. On Apply it:
 
 1. finds the company's email domain (from the job link, or one Google search),
 2. checks the domain accepts email (DNS MX lookup),
-3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a recruiter or someone in the same function (no LinkedIn login or scraping),
-4. guesses the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown).
+3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
+4. works out the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown),
+5. checks the address if an email check key is set (below).
 
-Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches. **The email is a guess and isn't verified** (free verification would need SMTP checks, which home connections and most hosts block and which can hurt your sender reputation). Referly sends to one best guess only, never several, and shows "guessed" next to it.
+Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches.
+
+**Email check (recommended).** Without it the email is a guess, and guesses can bounce. Add one of these keys (all have free credits; the first one set is used):
+
+| Key | Service |
+|---|---|
+| `BOUNCER_API_KEY` | [usebouncer.com](https://www.usebouncer.com) |
+| `EMAILABLE_API_KEY` | [emailable.com](https://emailable.com) |
+| `ZEROBOUNCE_API_KEY` | [zerobounce.net](https://www.zerobounce.net) |
+
+With a key, Referly checks the address before sending. If it would bounce, it tries the next email format, then the next person (at most `MAX_EMAIL_CHECKS`, default 4, per apply). A format that checks out is saved for that company, so later applies usually need one check. If every address would bounce, nothing is sent and you're asked for an email instead. Companies that accept every address can't be checked; those are still sent and marked as a guess.
+
+Without a key, Referly sends to one best guess only, never several, and shows "guessed" next to it.
 
 Optional: [Hunter.io](https://hunter.io) → `HUNTER_API_KEY` for verified emails. It's tried first, and the free finder is the fallback.
 
@@ -121,7 +134,7 @@ Vercel works out of the box: import the repo, add the same environment variables
 
 - **LinkedIn Easy Apply, Naukri, Indeed, Workday, Greenhouse, Lever and most careers pages** need a login, a captcha, or a real browser. Referly sends the referral email and adds the job to "Needs your click" with the link.
 - **Google Forms** are filled and submitted automatically when every required question can be answered truthfully from the profile. Forms that need a Google sign-in, have a file upload, or ask something only the user knows (salary, notice period, etc.) get a link with every known answer filled in, so the user checks it and presses Submit.
-- **Guessed emails can bounce.** Many bounces from one Gmail account can get it flagged as spam. Keep `DAILY_SEND_LIMIT` low (25 default; Gmail's own limit is about 500/day for personal accounts).
+- **Guessed emails can bounce** (set an email check key to avoid this). Many bounces from one Gmail account can get it flagged as spam. Keep `DAILY_SEND_LIMIT` low (25 default; Gmail's own limit is about 500/day for personal accounts).
 - Gmail tokens live in a table with no user-facing access; only the server reads them.
 - To rename the product, change `APP_NAME` in `src/lib/config.ts`.
 
