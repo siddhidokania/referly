@@ -5,6 +5,7 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiEnabled, parseResume } from "@/lib/ai";
 import { errorMessage } from "@/lib/errors";
+import { getProfile, saveProfile } from "@/lib/profile";
 
 export const maxDuration = 60;
 
@@ -27,7 +28,7 @@ async function toText(file: File): Promise<string> {
 }
 
 export async function POST(req: Request) {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const form = await req.formData();
@@ -61,12 +62,11 @@ export async function POST(req: Request) {
 
     const parsed = await parseResume(text);
 
-    const { data: current } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+    const current = await getProfile(user.id);
     const linkedin = text.match(/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+/i)?.[0];
     const github = text.match(/(?:https?:\/\/)?github\.com\/[A-Za-z0-9_-]+/i)?.[0];
     const https = (u?: string) => (u ? (u.startsWith("http") ? u : `https://${u}`) : null);
     const update = {
-      id: user.id,
       email: current?.email ?? user.email,
       resume_path: path,
       resume_text: text,
@@ -80,10 +80,9 @@ export async function POST(req: Request) {
       target_roles: current?.target_roles?.length ? current.target_roles : parsed.suggested_roles.slice(0, 3),
       updated_at: new Date().toISOString(),
     };
-    const { error } = await supabase.from("profiles").upsert(update);
-    if (error) throw error;
+    await saveProfile(user.id, update, user.email);
 
-    return NextResponse.json({ parsed, profile: update, ai: aiEnabled() });
+    return NextResponse.json({ parsed, profile: { id: user.id, ...update }, ai: aiEnabled() });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: errorMessage(e, "Upload failed") }, { status: 500 });

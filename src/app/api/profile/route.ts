@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/errors";
+import { getProfile, saveProfile } from "@/lib/profile";
 
 const Prefs = z.object({
   full_name: z.string().max(120),
@@ -19,7 +20,7 @@ const Prefs = z.object({
 });
 
 export async function POST(req: Request) {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const parsed = Prefs.safeParse(await req.json());
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
   // Skills and years live in the parsed resume too (used for matching and emails), so keep both in sync.
   const extra: Record<string, unknown> = {};
   if (skills !== undefined || experience_years !== undefined) {
-    const { data: current } = await supabase.from("profiles").select("parsed").eq("id", user.id).single();
+    const current = await getProfile(user.id).catch(() => null);
     if (current?.parsed) {
       extra.parsed = {
         ...current.parsed,
@@ -46,18 +47,23 @@ export async function POST(req: Request) {
     if (experience_years !== undefined) extra.experience_years = experience_years;
   }
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      ...prefs,
-      ...extra,
-      ...links,
-      target_roles: clean(parsed.data.target_roles),
-      preferred_locations: clean(parsed.data.preferred_locations),
-      onboarded: true,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", user.id);
-  if (error) return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
+  try {
+    await saveProfile(
+      user.id,
+      {
+        ...prefs,
+        ...extra,
+        ...links,
+        target_roles: clean(parsed.data.target_roles),
+        preferred_locations: clean(parsed.data.preferred_locations),
+        onboarded: true,
+        updated_at: new Date().toISOString(),
+      },
+      user.email,
+    );
+  } catch (e) {
+    console.error("Saving profile failed", e);
+    return NextResponse.json({ error: errorMessage(e, "Couldn't save your profile") }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }

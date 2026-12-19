@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
+import { getProfile } from "@/lib/profile";
 import { errorMessage } from "@/lib/errors";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, sourcesConfigured } from "@/lib/jobs";
-import type { Profile } from "@/lib/types";
 
 export const maxDuration = 60;
 
 export async function POST() {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
   if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
 
   const src = sourcesConfigured();
@@ -16,7 +16,7 @@ export async function POST() {
     return NextResponse.json({ error: "No job sources configured. Add SERPAPI_KEY or RAPIDAPI_KEY." }, { status: 500 });
   }
 
-  const { data: profile } = await supabase.from("profiles").select("*").eq("id", user.id).single<Profile>();
+  const { data: profile } = await getProfile(user.id).then((data) => ({ data }));
   if (!profile?.parsed) return NextResponse.json({ error: "Upload your resume first." }, { status: 400 });
 
   try {

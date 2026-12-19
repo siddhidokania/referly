@@ -5,12 +5,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getUsage } from "@/lib/billing";
 import { JobBoard } from "@/components/job-board";
 import type { Application, Job } from "@/lib/types";
+import { getProfile } from "@/lib/profile";
 
 export const metadata = { title: "Jobs" };
 
 export default async function DashboardPage() {
   const { supabase, user } = await getUser();
-  const { data: profile } = await supabase.from("profiles").select("onboarded, parsed").eq("id", user!.id).single();
+  const profile = await getProfile(user!.id);
   if (!profile?.onboarded || !profile.parsed) redirect("/onboarding");
 
   const [{ data: jobs }, { data: applications }, { data: gmail }, usage] = await Promise.all([

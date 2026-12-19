@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getProfile } from "@/lib/profile";
 import { errorMessage } from "@/lib/errors";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
@@ -9,7 +10,7 @@ import { writeApplicationEmail, writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
 import { loadResumeAttachment, resumeSignedLink, sendApplication } from "@/lib/apply";
 import { findGoogleFormUrl, handleApplicationForm, type FormResult } from "@/lib/forms";
-import type { Job, Profile } from "@/lib/types";
+import type { Job } from "@/lib/types";
 
 export const maxDuration = 60;
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
 
   const [{ data: job }, { data: profile }, usage] = await Promise.all([
     supabase.from("jobs").select("*").eq("id", jobId).single<Job>(),
-    supabase.from("profiles").select("*").eq("id", user.id).single<Profile>(),
+    getProfile(user.id).then((data) => ({ data })),
     getUsage(supabase, user.id),
   ]);
   if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
