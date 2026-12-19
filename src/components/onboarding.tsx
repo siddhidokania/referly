@@ -38,7 +38,7 @@ export function Onboarding({ profile }: { profile: Profile }) {
       <p className="mt-2 text-sm text-zinc-500">
         {step === 1
           ? "You only do this once. We use it to match jobs and write your referral emails."
-          : "We pre-filled this from your resume. Adjust anything that's off."}
+          : "We pre-filled this from your resume. Check your name, skills, roles and experience, and fix anything that's off."}
       </p>
 
       <div className="mt-8 space-y-6">
@@ -52,6 +52,8 @@ export function Onboarding({ profile }: { profile: Profile }) {
               phone: (prof.phone as string) || v.phone,
               current_location: (prof.current_location as string) || v.current_location,
               target_roles: (prof.target_roles as string[]) ?? v.target_roles,
+              skills: p.skills,
+              experience_years: p.total_experience_years,
             }));
           }}
         />
@@ -97,5 +99,7 @@ export function toValues(p: Profile): ProfileValues {
     current_location: p.current_location ?? "",
     team_size: (p.team_size as ProfileValues["team_size"]) ?? "any",
     remote_ok: p.remote_ok ?? true,
+    skills: p.parsed?.skills ?? [],
+    experience_years: p.experience_years ?? p.parsed?.total_experience_years ?? null,
   };
 }

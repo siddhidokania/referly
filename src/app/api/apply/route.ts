@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { findContact } from "@/lib/contacts";
+import { findContact, hunterEnabled, type Contact } from "@/lib/contacts";
 import { writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
 import { sendApplication } from "@/lib/apply";
@@ -10,7 +10,14 @@ import type { Job, Profile } from "@/lib/types";
 
 export const maxDuration = 60;
 
-const Body = z.object({ jobId: z.string().uuid(), autoSend: z.boolean().default(true) });
+const Body = z.object({
+  jobId: z.string().uuid(),
+  autoSend: z.boolean().default(true),
+  // Typed by the user when Hunter isn't set up or couldn't find anyone.
+  contactEmail: z.string().trim().email().max(200).optional(),
+  contactName: z.string().trim().max(120).optional(),
+  contactPosition: z.string().trim().max(120).optional(),
+});
 
 /**
  * One-click apply: find a person at the company, write a referral email,
@@ -22,7 +29,7 @@ export async function POST(req: Request) {
 
   const input = Body.safeParse(await req.json());
   if (!input.success) return NextResponse.json({ error: "Bad request" }, { status: 400 });
-  const { jobId, autoSend } = input.data;
+  const { jobId, autoSend, contactEmail, contactName, contactPosition } = input.data;
 
   const [{ data: job }, { data: profile }, usage] = await Promise.all([
     supabase.from("jobs").select("*").eq("id", jobId).single<Job>(),
@@ -44,10 +51,27 @@ export async function POST(req: Request) {
   }
 
   try {
-    const contact = await findContact(job.company, job.company_domain, job.title);
+    let contact: Contact | null = null;
+    if (contactEmail) {
+      const [first, ...rest] = (contactName ?? "").split(/\s+/).filter(Boolean);
+      contact = {
+        email: contactEmail,
+        first_name: first ?? null,
+        last_name: rest.join(" ") || null,
+        position: contactPosition || null,
+        confidence: 100,
+      };
+    } else {
+      contact = await findContact(job.company, job.company_domain, job.title);
+    }
     if (!contact) {
       return NextResponse.json(
-        { error: `We couldn't find a verified email for someone at ${job.company}. Try applying directly.` },
+        {
+          error: hunterEnabled()
+            ? `We couldn't find a verified email for someone at ${job.company}. Add one yourself to continue.`
+            : `Add the email of someone at ${job.company} to ask for a referral.`,
+          code: "need_contact",
+        },
         { status: 404 },
       );
     }

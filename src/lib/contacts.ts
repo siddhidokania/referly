@@ -34,10 +34,14 @@ function rank(e: HunterEmail, jobTitle: string): number {
   return s;
 }
 
+export function hunterEnabled() {
+  return Boolean(process.env.HUNTER_API_KEY?.trim());
+}
+
 /** Finds the best person at a company to ask for a referral, using Hunter.io. */
 export async function findContact(company: string, domain: string | null, jobTitle: string): Promise<Contact | null> {
-  const key = process.env.HUNTER_API_KEY;
-  if (!key) throw new Error("Contact finder is not configured (HUNTER_API_KEY).");
+  const key = process.env.HUNTER_API_KEY?.trim();
+  if (!key) return null; // Hunter is optional: the user types the contact's email instead.
 
   const params = new URLSearchParams({ limit: "10", type: "personal", api_key: key });
   if (domain) params.set("domain", domain);

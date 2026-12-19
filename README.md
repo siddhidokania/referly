@@ -38,7 +38,9 @@ cp .env.example .env.local
 
 ### 3. Claude
 
-Create an API key at [console.anthropic.com](https://console.anthropic.com) and set `ANTHROPIC_API_KEY`.
+Optional. Create an API key at [console.anthropic.com](https://console.anthropic.com) and set `ANTHROPIC_API_KEY`.
+
+Without a key the app still works: resume text is pulled out of the PDF/DOCX/TXT and skills are found by keyword (the user checks and edits them in the profile form), LinkedIn posts are read with simple patterns, and referral emails come from a template the user can edit before sending. If a Claude call fails (for example no credits), the app falls back the same way.
 
 ### 4. Job sources
 
@@ -49,7 +51,7 @@ One of the two is enough to start; both give the best coverage.
 
 ### 5. Contact finder
 
-[Hunter.io](https://hunter.io) → `HUNTER_API_KEY`. Each apply uses one domain search plus up to three verifications.
+Optional. [Hunter.io](https://hunter.io) → `HUNTER_API_KEY`. Without it, Apply asks the user to type the email of someone at the company. Each apply uses one domain search plus up to three verifications.
 
 ### 6. Gmail sending
 
