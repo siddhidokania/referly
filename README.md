@@ -38,7 +38,7 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`.)
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".
@@ -98,6 +98,16 @@ npm run dev
 
 Open http://localhost:3000.
 
+### 9. Job alerts (optional)
+
+Referly can check for new jobs on a schedule and email each user the best new matches (from their own connected Gmail to itself, so no email service is needed). Users can turn this off in Settings.
+
+1. Add `CRON_SECRET` to `.env.local` (any long random string).
+2. Something has to call `/api/cron/alerts` with the header `Authorization: Bearer <CRON_SECRET>` a few times a day:
+   - **On your own computer (Windows):** keep `npm run dev` (or `npm start`) running and schedule `npm run alerts` in Task Scheduler, for example at 9am, 1pm, 5pm and 9pm. Run it in the project folder.
+   - **When deployed:** use any free scheduler, such as cron-job.org, to call `https://your-domain/api/cron/alerts` with that header. Vercel Cron also works (it sends the same header when `CRON_SECRET` is set).
+3. Each run searches only for users who weren't searched in the last `ALERT_MIN_HOURS` (default 6), with one role and one location at a time (rotating). That's about 4 SerpAPI searches per user per run. SerpAPI's free plan is 100 searches a month, so on the free plan run it once a day for one user.
+
 ## Deploy
 
 Vercel works out of the box: import the repo, add the same environment variables, and set `NEXT_PUBLIC_APP_URL` to the production URL. Then update the Supabase, Google and Razorpay redirect/webhook URLs to that domain.
@@ -117,7 +127,6 @@ Vercel works out of the box: import the repo, add the same environment variables
 
 ## Next steps
 
-- Daily background job search and email digest (Supabase cron or Vercel cron calling `/api/jobs/refresh` per user).
 - Follow-up email a few days after no reply.
 - Browser extension to fill ATS forms (Greenhouse, Lever, Workday) in the user's own browser.
 - Bounce detection (needs the `gmail.readonly` scope, which requires Google's security review).

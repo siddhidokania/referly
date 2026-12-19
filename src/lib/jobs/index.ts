@@ -6,15 +6,28 @@ import { findEmails, pickApplyEmail } from "./emails";
 import { searchJSearch } from "./jsearch";
 import { scoreJob } from "./rank";
 
+export type DiscoverOptions = {
+  /**
+   * A small search for scheduled alerts: one target role (rotating each run) and one
+   * location, so a daily run costs about 4 SerpAPI searches per user instead of ~15.
+   */
+  light?: boolean;
+  /** Which role to use in a light search; rotates through the user's roles. */
+  roleIndex?: number;
+};
+
 /** Finds fresh jobs for a profile across every source, then ranks and dedupes them. */
-export async function discoverJobs(profile: Profile) {
-  const roles = (profile.target_roles.length ? profile.target_roles : profile.parsed?.suggested_roles ?? []).slice(0, 3);
+export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {}) {
+  const allRoles = profile.target_roles.length ? profile.target_roles : profile.parsed?.suggested_roles ?? [];
+  const roles = opts.light && allRoles.length
+    ? [allRoles[(opts.roleIndex ?? 0) % Math.min(allRoles.length, 3)]]
+    : allRoles.slice(0, 3);
   const locations = (profile.preferred_locations.length
     ? profile.preferred_locations
     : [profile.current_location ?? ""]
   )
     .filter(Boolean)
-    .slice(0, 2);
+    .slice(0, opts.light ? 1 : 2);
   if (!locations.length) locations.push("");
   if (!roles.length) throw new Error("Add at least one target role in your profile.");
 
@@ -26,7 +39,7 @@ export async function discoverJobs(profile: Profile) {
     }
     tasks.push(socialPostJobs(role, locations[0] || null));
   }
-  if (profile.remote_ok) tasks.push(searchJSearch(`${roles[0]} remote`, null));
+  if (profile.remote_ok && !opts.light) tasks.push(searchJSearch(`${roles[0]} remote`, null));
 
   const results = await Promise.allSettled(tasks);
   const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));

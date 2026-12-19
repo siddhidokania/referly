@@ -30,6 +30,8 @@ export type Profile = {
   linkedin_url: string | null;
   portfolio_url: string | null;
   resume_url: string | null;
+  alerts_enabled?: boolean | null;
+  alerts_last_run_at?: string | null;
 };
 
 export type JobSource = "google_jobs" | "jsearch" | "linkedin_post" | "x_post";

@@ -38,6 +38,51 @@ export function GmailControls({ email }: { email: string | null }) {
   );
 }
 
+export function AlertsToggle({ initial, canEmail }: { initial: boolean; canEmail: boolean }) {
+  const [on, setOn] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-zinc-900">Email me new matches</p>
+          <p className="text-sm text-zinc-500">
+            {canEmail ? "Sent to your connected Gmail when new jobs match your profile." : "Connect Gmail above to get these emails."}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="Email me new matches"
+          disabled={busy}
+          onClick={async () => {
+            const next = !on;
+            setOn(next);
+            setBusy(true);
+            setError(null);
+            const res = await fetch("/api/alerts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ enabled: next }),
+            });
+            setBusy(false);
+            if (!res.ok) {
+              setOn(!next);
+              setError("Couldn't save. Try again.");
+            }
+          }}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? "bg-zinc-900" : "bg-zinc-200"}`}
+        >
+          <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-[1.375rem]" : "left-0.5"}`} />
+        </button>
+      </div>
+      {error && <Alert tone="error">{error}</Alert>}
+    </div>
+  );
+}
+
 export function UpgradeButton() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
