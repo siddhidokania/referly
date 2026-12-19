@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getUsage, FREE_APPLICATIONS, DAILY_SEND_LIMIT } from "@/lib/billing";
 import { Alert, Card, PageHeader } from "@/components/ui";
 import { ProfileForm } from "@/components/profile-form";
-import { toValues } from "@/components/onboarding";
+import { toValues } from "@/lib/profile-values";
 import { AlertsToggle, GmailControls, UpgradeButton } from "@/components/settings-client";
 import { SettingsResume } from "@/components/settings-resume";
 import { getProfile } from "@/lib/profile";
@@ -51,6 +51,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           </div>
           <GmailControls email={gmail ? gmail.email ?? "" : null} />
         </Card>
+        {gmailStatus === "setup" && (
+          <div className="mt-3">
+            <Alert tone="error">
+              Gmail sending isn&apos;t set up yet. Add GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and NEXT_PUBLIC_APP_URL to .env.local
+              (see README step 6), restart the app, and try again.
+            </Alert>
+          </div>
+        )}
         {gmailStatus === "error" && (
           <div className="mt-3">
             <Alert tone="error">Gmail connection didn&apos;t go through. Try again and allow the send permission.</Alert>

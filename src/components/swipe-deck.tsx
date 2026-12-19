@@ -15,12 +15,15 @@ export function SwipeDeck({
   jobs,
   disabled,
   disabledReason,
+  connectGmail,
   onApply,
   onSkip,
 }: {
   jobs: Job[];
   disabled: boolean;
   disabledReason?: string | null;
+  /** Gmail isn't connected: show a Connect Gmail button instead of a greyed-out Apply. */
+  connectGmail?: boolean;
   onApply: (job: Job) => void;
   onSkip: (job: Job) => void;
 }) {
@@ -110,9 +113,18 @@ export function SwipeDeck({
         <Button variant="secondary" className="h-11 w-32" onClick={() => decide("left")} aria-label="Skip this job">
           Skip
         </Button>
-        <Button className="h-11 w-40" onClick={() => decide("right")} disabled={disabled} aria-label="Apply to this job">
-          Apply
-        </Button>
+        {connectGmail ? (
+          <a
+            href="/api/gmail/connect"
+            className="inline-flex h-11 w-40 items-center justify-center rounded-lg bg-zinc-900 text-sm font-medium text-white hover:bg-zinc-800"
+          >
+            Connect Gmail
+          </a>
+        ) : (
+          <Button className="h-11 w-40" onClick={() => decide("right")} disabled={disabled} aria-label="Apply to this job">
+            Apply
+          </Button>
+        )}
       </div>
       <p className="mt-3 text-center text-xs text-zinc-400">
         {disabled && disabledReason ? disabledReason : top.apply_email

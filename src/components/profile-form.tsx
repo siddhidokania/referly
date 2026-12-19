@@ -2,21 +2,9 @@
 
 import { useState } from "react";
 import { Alert, Button, Field, Input, Select, Spinner } from "./ui";
+import type { ProfileValues } from "@/lib/profile-values";
 
-export type ProfileValues = {
-  full_name: string;
-  phone: string;
-  target_roles: string[];
-  preferred_locations: string[];
-  current_location: string;
-  team_size: "any" | "startup" | "small" | "mid" | "large";
-  remote_ok: boolean;
-  skills: string[];
-  experience_years: number | null;
-  linkedin_url: string;
-  portfolio_url: string;
-  resume_url: string;
-};
+export type { ProfileValues };
 
 const split = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
 

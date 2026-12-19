@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { ParsedResume, Profile } from "@/lib/types";
 import { ResumeUpload } from "./resume-upload";
-import { ProfileForm, type ProfileValues } from "./profile-form";
+import { ProfileForm } from "./profile-form";
+import { toValues, type ProfileValues } from "@/lib/profile-values";
 import { Badge, Card, cx } from "./ui";
 
 export function Onboarding({ profile }: { profile: Profile }) {
@@ -89,21 +90,4 @@ export function Onboarding({ profile }: { profile: Profile }) {
       </div>
     </div>
   );
-}
-
-export function toValues(p: Profile): ProfileValues {
-  return {
-    full_name: p.full_name ?? "",
-    phone: p.phone ?? "",
-    target_roles: p.target_roles ?? [],
-    preferred_locations: p.preferred_locations ?? [],
-    current_location: p.current_location ?? "",
-    team_size: (p.team_size as ProfileValues["team_size"]) ?? "any",
-    remote_ok: p.remote_ok ?? true,
-    skills: p.parsed?.skills ?? [],
-    experience_years: p.experience_years ?? p.parsed?.total_experience_years ?? null,
-    linkedin_url: p.linkedin_url ?? "",
-    portfolio_url: p.portfolio_url ?? "",
-    resume_url: p.resume_url ?? "",
-  };
 }
