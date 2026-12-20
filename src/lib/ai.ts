@@ -157,7 +157,9 @@ async function writeApplicationEmailWithAI(input: EmailInput): Promise<{ subject
       "Rules:",
       "- 80 to 130 words in the body. Plain text, no markdown, no emojis.",
       "- Greet the poster by first name if known, otherwise 'Hi'.",
-      "- Say which post and exact role this is about, and that the candidate is applying.",
+      contact.position?.toLowerCase().includes("inbox")
+        ? "- This goes to the company's careers inbox, not the person who posted: say which exact role it is and that the candidate is applying."
+        : "- Say which post and exact role this is about, and that the candidate is applying.",
       "- Give 2 specific, true facts from the candidate's profile that match what the post asks for.",
       resumeAttached ? "- Say the resume is attached." : "- Offer to share the resume (nothing is attached).",
       "- Mention notice period or availability only if it is in the profile.",

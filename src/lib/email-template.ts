@@ -102,7 +102,7 @@ export function templateApplicationEmail(input: {
   const body = [
     contact.first_name ? `Hi ${contact.first_name},` : "Hi,",
     "",
-    `I saw your post about the ${job.title} opening at ${job.company}${job.location ? ` (${job.location})` : ""} and I'd like to apply. ${about}`,
+    `${contact.position?.toLowerCase().includes("inbox") ? "I came across" : "I saw your post about"} the ${job.title} opening at ${job.company}${job.location ? ` (${job.location})` : ""} and I'd like to apply. ${about}`,
     "",
     resumeAttached ? "I've attached my resume for your review." : "I'd be glad to share my resume.",
     "I'd love to talk about how I can help the team. Thank you for your time.",

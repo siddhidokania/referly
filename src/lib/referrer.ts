@@ -4,6 +4,7 @@ import { createAdminClient } from "./supabase/admin";
 import type { Contact } from "./contacts";
 import { verifierName, verifyEmail } from "./verify-email";
 import { findEmails } from "./jobs/emails";
+import { isGenericInbox, isHiringInbox } from "./employer";
 import { cacheKey, cleanCompany, compactName, domainMatchesCompany, mentionsCompany, registrableDomain } from "./company-match";
 export { cleanCompany, domainMatchesCompany, mentionsCompany, registrableDomain };
 
@@ -258,16 +259,13 @@ async function scrapeSite(domain: string): Promise<{ emails: string[]; text: str
   return { emails, text };
 }
 
-const HIRING_INBOX = /^(careers?|jobs?|hr|hiring|recruit\w*|talent\w*|people|join\w*|work\w*|resumes?|cv|apply)$/i;
-const GENERAL_INBOX = /^(hello|hi|info|contact|team|founders?|connect|enquir\w*|admin)$/i;
-
-/** The best company inbox to send to: careers/HR first, then a general one. */
-function pickInbox(emails: string[]): { email: string; kind: "hiring" | "general" } | null {
-  const hiring = emails.find((e) => HIRING_INBOX.test(e.split("@")[0]));
-  if (hiring) return { email: hiring, kind: "hiring" };
-  const general = emails.find((e) => GENERAL_INBOX.test(e.split("@")[0]));
-  if (general) return { email: general, kind: "general" };
-  return null;
+/**
+ * The company's careers/HR inbox, if it publishes one. General inboxes (contact@, info@,
+ * hello@, support@) are never used: nobody there handles applications.
+ */
+function pickInbox(emails: string[]): { email: string; kind: "hiring" } | null {
+  const hiring = emails.find((e) => isHiringInbox(e) && !isGenericInbox(e));
+  return hiring ? { email: hiring, kind: "hiring" } : null;
 }
 
 // ---------- Main ----------
@@ -328,7 +326,7 @@ export async function findContactFree(job: {
           email: inbox.email,
           first_name: null,
           last_name: null,
-          position: inbox.kind === "hiring" ? "Company careers inbox" : "Company inbox",
+          position: "Company careers inbox",
           confidence: 90,
           source: "web_search",
           guessed: false,
