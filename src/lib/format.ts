@@ -12,4 +12,5 @@ export const SOURCE_LABEL: Record<string, string> = {
   jsearch: "Job boards",
   linkedin_post: "LinkedIn post",
   x_post: "X post",
+  company_site: "Company careers page",
 };

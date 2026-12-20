@@ -22,14 +22,14 @@ type JSearchJob = {
 };
 
 /** JSearch (RapidAPI): aggregated listings from LinkedIn, Indeed, Glassdoor and others. */
-export async function searchJSearch(query: string, location: string | null, level?: ExperienceLevel): Promise<RawJob[]> {
+export async function searchJSearch(query: string, location: string | null, level?: ExperienceLevel, datePosted: "today" | "3days" | "week" = "week"): Promise<RawJob[]> {
   const key = process.env.RAPIDAPI_KEY;
   if (!key) return [];
   const params = new URLSearchParams({
     query: location ? `${query} in ${location}` : query,
     page: "1",
     num_pages: "1",
-    date_posted: "week",
+    date_posted: datePosted,
   });
   // JSearch can filter by experience itself.
   if (level === "student") params.set("employment_types", "INTERN");

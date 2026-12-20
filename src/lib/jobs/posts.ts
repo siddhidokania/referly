@@ -86,14 +86,22 @@ async function enrich(hits: SearchHit[]): Promise<(SearchHit & { text: string })
 }
 
 /** Hiring posts for one role from LinkedIn and X, with the recruiter's email when the post gives one. */
-export async function socialPostJobs(role: string, location: string | null): Promise<RawJob[]> {
-  const raw = await searchSocialPosts(role, location); // throws only if every search failed
+export async function socialPostJobs(role: string, location: string | null, freshness: "day" | "week" = "week"): Promise<RawJob[]> {
+  const raw = await searchSocialPosts(role, location, freshness); // throws only if every search failed
   if (!raw.length) return [];
   const hits = await enrich(raw.slice(0, 30));
+  return postsToJobs(hits, role, location);
+}
+
+export type PostHit = { title: string; link: string; text: string; snippet?: string; date?: string; postedAt?: string | null; poster?: string | null };
+
+/** Turns public posts into jobs: keeps real job openings, and the apply email only when it's written in the post. */
+export async function postsToJobs(hits: PostHit[], role: string | null, location: string | null): Promise<RawJob[]> {
+  if (!hits.length) return [];
   const posts = await extractHiringPosts(hits.map((h) => ({ title: h.title, snippet: h.text, link: h.link }))).catch(() => []);
 
   return posts
-    .filter((p) => p.is_job_opening && p.company && hits[p.index])
+    .filter((p) => p.is_job_opening && p.company && hits[p.index] && (p.role || role))
     .map((p) => {
       const hit = hits[p.index];
       const isX = /(^|\.)(x|twitter)\.com\//i.test(hit.link);
@@ -102,17 +110,17 @@ export async function socialPostJobs(role: string, location: string | null): Pro
       return {
         external_id: hashId(isX ? "x" : "l", hit.link),
         source: isX ? ("x_post" as const) : ("linkedin_post" as const),
-        title: p.role || role,
+        title: p.role || role || "",
         company: p.company,
         company_domain: null,
         location: p.location || location,
         remote: p.remote,
-        description: hit.text || hit.snippet,
+        description: hit.text || hit.snippet || null,
         apply_url: hit.link,
-        posted_at: relativeToDate(hit.date),
+        posted_at: hit.postedAt ?? relativeToDate(hit.date),
         salary: null,
         apply_email,
-        poster_name: posterName(hit),
+        poster_name: hit.poster ?? posterName(hit),
       };
     });
 }

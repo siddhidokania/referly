@@ -38,7 +38,7 @@ cp .env.example .env.local
 ### 2. Supabase
 
 1. Create a project at [supabase.com](https://supabase.com).
-2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`, `supabase/update-5-grants.sql`.)
+2. SQL editor → paste and run `supabase/schema.sql`. (Already set up before? Run each update you haven't run yet, in order: `supabase/update-2-auto-apply.sql`, `supabase/update-3-apply-by-email.sql`, `supabase/update-4-job-alerts.sql`, `supabase/update-5-grants.sql`, `supabase/update-6-job-pool.sql`.)
 3. Project settings → API Keys → copy the URL, publishable key and secret key into `.env.local`.
 4. Authentication → URL configuration: set Site URL to your app URL and add `http://localhost:3000/auth/callback` (and your production `/auth/callback`) to redirect URLs.
 5. Optional: Authentication → Providers → Google, to enable "Continue with Google".
@@ -127,6 +127,28 @@ Referly can check for new jobs on a schedule and email each user the best new ma
    - **On your own computer (Windows):** keep `npm run dev` (or `npm start`) running and schedule `npm run alerts` in Task Scheduler, for example at 9am, 1pm, 5pm and 9pm. Run it in the project folder.
    - **When deployed:** use any free scheduler, such as cron-job.org, to call `https://your-domain/api/cron/alerts` with that header. Vercel Cron also works (it sends the same header when `CRON_SECRET` is set).
 3. Each run searches only for users who weren't searched in the last `ALERT_MIN_HOURS` (default 6), with one role and one location at a time (rotating). That's about 4 SerpAPI searches per user per run. SerpAPI's free plan is 100 searches a month, so on the free plan run it once a day for one user.
+
+### 10. Find new jobs nonstop (recommended)
+
+This is how Hopin shows a LinkedIn post that went up 2 minutes ago: it doesn't search when you click, it keeps searching all the time for everyone and pushes new matches into each feed. Referly now does the same.
+
+1. Run `supabase/update-6-job-pool.sql` once in the Supabase SQL editor.
+2. Set `CRON_SECRET` in `.env.local` (any long random text), if you haven't for alerts.
+3. In a second terminal, next to `npm run dev`, run:
+
+   ```bash
+   npm run collector
+   ```
+
+   Leave it open. Every `INGEST_EVERY_MINUTES` (default 5) it pulls new jobs into one shared pool, matches each new job to every user, and adds the good matches to their feed. The dashboard picks them up by itself every minute, newest first.
+
+What it reads:
+
+- **Company career pages** (Greenhouse, Lever, Ashby public feeds): free and official, every run, new roles within minutes. Add companies with `ATS_BOARDS=greenhouse:groww,lever:cred,ashby:sarvam` (the name is the last part of the company's careers URL).
+- **LinkedIn hiring posts from the last hour** (optional, closest to Hopin): make a free account at [apify.com](https://apify.com) (no card, $5 free usage a month), copy your API token from Settings → API & Integrations into `APIFY_TOKEN`. The defaults (4 posts every 60 minutes) stay inside the free $5. Raise `APIFY_MAX_POSTS` or lower `APIFY_EVERY_MINUTES` for more, at about $2 per 1,000 posts.
+- **SerpAPI and JSearch** (today's jobs only): every `SEARCH_EVERY_MINUTES` (default 180), one role at a time, because their free plans have monthly limits.
+
+When deployed, Supabase can call the collector for you: see `supabase/cron-ingest.sql`. (Vercel's free plan only runs cron once a day, so it can't do this.)
 
 ## Deploy
 

@@ -172,3 +172,34 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant usage, select on all sequences in schema public to authenticated, service_role;
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated, service_role;
 alter default privileges in schema public grant usage, select on sequences to authenticated, service_role;
+
+-- Always-on job collector (update-6-job-pool.sql)
+create table if not exists public.job_pool (
+  id uuid primary key default gen_random_uuid(),
+  external_id text not null unique,
+  source text not null,
+  title text not null,
+  company text not null,
+  company_domain text,
+  location text,
+  remote boolean default false,
+  description text,
+  apply_url text,
+  apply_email text,
+  poster_name text,
+  posted_at timestamptz,
+  salary text,
+  first_seen_at timestamptz not null default now()
+);
+create index if not exists job_pool_first_seen on public.job_pool (first_seen_at desc);
+create index if not exists job_pool_posted on public.job_pool (posted_at desc);
+create table if not exists public.ingest_runs (
+  source text primary key,
+  last_run_at timestamptz not null default now(),
+  last_found int default 0,
+  last_error text
+);
+alter table public.job_pool enable row level security;
+alter table public.ingest_runs enable row level security;
+grant select, insert, update, delete on public.job_pool, public.ingest_runs to service_role;
+create index if not exists jobs_user_posted on public.jobs (user_id, posted_at desc nulls last);

@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { discoverJobs, sourcesConfigured } from "@/lib/jobs";
 import { experienceFits } from "@/lib/experience";
 import { profileLevel } from "@/lib/profile-values";
+import { matchRecentPoolToUser } from "@/lib/ingest";
 
 export const maxDuration = 60;
 
@@ -29,6 +30,8 @@ export async function POST() {
     const misfits = (existing ?? []).filter((j) => !experienceFits(j, level)).map((j) => j.id as string);
     if (misfits.length) await admin.from("jobs").update({ hidden: true }).eq("user_id", user.id).in("id", misfits);
 
+    // Jobs the always-on collector already found for everyone in the last few days.
+    const fromPool = await matchRecentPoolToUser(profile).catch((e) => (console.error("Pool match failed", e), 0));
     const jobs = await discoverJobs(profile);
     if (jobs.length) {
       const { error } = await admin
@@ -39,6 +42,7 @@ export async function POST() {
         );
       if (error) throw error;
     }
+    if (!jobs.length && fromPool) return NextResponse.json({ found: fromPool, warnings: jobs.warnings });
     if (!jobs.length) {
       return NextResponse.json(
         {
@@ -50,7 +54,7 @@ export async function POST() {
         { status: jobs.warnings.length ? 502 : 200 },
       );
     }
-    return NextResponse.json({ found: jobs.length, warnings: jobs.warnings });
+    return NextResponse.json({ found: jobs.length + fromPool, warnings: jobs.warnings });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: errorMessage(e, "Search failed") }, { status: 500 });
