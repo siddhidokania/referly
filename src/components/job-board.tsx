@@ -54,6 +54,7 @@ export function JobBoard({
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
   const [minScore, setMinScore] = useState(0);
+  const [sort, setSort] = useState<"newest" | "best">("newest");
   const [open, setOpen] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Application | null>(null);
   const [states, setStates] = useState<Record<string, ApplyState>>(() => {
@@ -110,15 +111,26 @@ export function JobBoard({
     }
   }, [params, jobs.length, refresh]);
 
+  // The collector keeps adding jobs in the background. Pick them up while the page is open.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && !refreshing) router.refresh();
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [router, refreshing]);
+
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
-    return jobs.filter(
-      (j) =>
-        (source === "all" || j.source === source || (source === "direct" && Boolean(j.apply_email))) &&
-        j.score >= minScore &&
-        (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
-    );
-  }, [jobs, query, source, minScore]);
+    const time = (j: Job) => new Date(j.posted_at ?? j.created_at).getTime() || 0;
+    return jobs
+      .filter(
+        (j) =>
+          (source === "all" || j.source === source || (source === "direct" && Boolean(j.apply_email))) &&
+          j.score >= minScore &&
+          (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)),
+      )
+      .sort((a, b) => (sort === "newest" ? time(b) - time(a) : b.score - a.score));
+  }, [jobs, query, source, minScore, sort]);
 
   async function apply(job: Job, manual?: ManualContact) {
     askNotificationPermission();
@@ -202,7 +214,9 @@ export function JobBoard({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">Your matches</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            {jobs.length ? `${jobs.length} recent openings, best fit first.` : "We'll search as soon as your profile is ready."}
+            {jobs.length
+              ? `${jobs.length} openings, ${sort === "newest" ? "newest" : "best fit"} first. New jobs show up here on their own.`
+              : "We'll search as soon as your profile is ready."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -254,7 +268,12 @@ export function JobBoard({
           <option value="jsearch">Job boards</option>
           <option value="linkedin_post">LinkedIn posts</option>
           <option value="x_post">X posts</option>
+          <option value="company_site">Company careers pages</option>
           <option value="direct">Apply by email</option>
+        </Select>
+        <Select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "best")} className="sm:w-36">
+          <option value="newest">Newest first</option>
+          <option value="best">Best fit first</option>
         </Select>
         <Select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="sm:w-40">
           <option value={0}>Any match</option>

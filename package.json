@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "alerts": "node --env-file=.env.local scripts/run-alerts.mjs"
+    "alerts": "node --env-file=.env.local scripts/run-alerts.mjs",
+    "collector": "node --env-file=.env.local scripts/collector.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

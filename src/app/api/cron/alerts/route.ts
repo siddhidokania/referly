@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { errorMessage } from "@/lib/errors";
-import { timingSafeEqual } from "crypto";
+import { cronAuthError } from "@/lib/cron-auth";
 import { runDueAlerts } from "@/lib/alerts";
 
 export const maxDuration = 300;
@@ -10,13 +10,8 @@ export const maxDuration = 300;
  * Needs the header `Authorization: Bearer <CRON_SECRET>`.
  */
 async function handle(req: Request) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return NextResponse.json({ error: "Set CRON_SECRET to turn on job alerts." }, { status: 500 });
-  const given = Buffer.from(req.headers.get("authorization") ?? "");
-  const expected = Buffer.from(`Bearer ${secret}`);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronAuthError(req, "job alerts");
+  if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
   try {
     const summary = await runDueAlerts(240_000);
     return NextResponse.json({

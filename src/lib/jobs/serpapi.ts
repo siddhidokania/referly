@@ -61,8 +61,8 @@ async function serpError(what: string, res: Response): Promise<string> {
 
 export type SearchHit = { title: string; link: string; snippet: string; date?: string };
 
-async function googleSearch(q: string, key: string): Promise<SearchHit[]> {
-  const params = new URLSearchParams({ engine: "google", q, tbs: "qdr:w", num: "20", api_key: key });
+async function googleSearch(q: string, key: string, freshness: "day" | "week" = "week"): Promise<SearchHit[]> {
+  const params = new URLSearchParams({ engine: "google", q, tbs: freshness === "day" ? "qdr:d" : "qdr:w", num: "20", api_key: key });
   const res = await fetch(`https://serpapi.com/search.json?${params}`, { cache: "no-store", signal: AbortSignal.timeout(25_000) });
   if (!res.ok) throw new Error(await serpError("Google search (SerpAPI)", res));
   const data = (await res.json()) as { organic_results?: SearchHit[] };
@@ -74,7 +74,7 @@ async function googleSearch(q: string, key: string): Promise<SearchHit[]> {
  * (no LinkedIn or X login, no scraping behind a login). One search looks for posts that
  * ask for resumes by email, so the user can apply to the poster directly.
  */
-export async function searchSocialPosts(role: string, location: string | null): Promise<SearchHit[]> {
+export async function searchSocialPosts(role: string, location: string | null, freshness: "day" | "week" = "week"): Promise<SearchHit[]> {
   const key = process.env.SERPAPI_KEY;
   if (!key) return [];
   const loc = location ? ` "${location}"` : "";
@@ -84,7 +84,7 @@ export async function searchSocialPosts(role: string, location: string | null): 
     `site:linkedin.com/posts "${role}" ${byEmail}${loc}`,
     `(site:x.com OR site:twitter.com) "hiring" "${role}"${loc}`,
   ];
-  const results = await Promise.allSettled(queries.map((q) => googleSearch(q, key)));
+  const results = await Promise.allSettled(queries.map((q) => googleSearch(q, key, freshness)));
   const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
   if (failed && results.every((r) => r.status === "rejected")) throw failed.reason;
   const seen = new Set<string>();

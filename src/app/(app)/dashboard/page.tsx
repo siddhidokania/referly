@@ -15,7 +15,7 @@ export default async function DashboardPage() {
   if (!profile?.onboarded || !profile.parsed) redirect("/onboarding");
 
   const [{ data: jobs }, { data: applications }, { data: gmail }, usage] = await Promise.all([
-    supabase.from("jobs").select("*").eq("hidden", false).order("score", { ascending: false }).limit(150),
+    supabase.from("jobs").select("*").eq("hidden", false).order("posted_at", { ascending: false, nullsFirst: false }).limit(300),
     supabase.from("applications").select("*").order("created_at", { ascending: false }).limit(500),
     createAdminClient().from("gmail_tokens").select("user_id").eq("user_id", user!.id).maybeSingle(),
     getUsage(supabase, user!.id),

@@ -36,7 +36,7 @@ export type Profile = {
   alerts_last_run_at?: string | null;
 };
 
-export type JobSource = "google_jobs" | "jsearch" | "linkedin_post" | "x_post";
+export type JobSource = "google_jobs" | "jsearch" | "linkedin_post" | "x_post" | "company_site";
 
 export type RawJob = {
   external_id: string;
