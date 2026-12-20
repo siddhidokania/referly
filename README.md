@@ -69,7 +69,11 @@ Free by default, using `SERPAPI_KEY`. On Apply it:
 3. searches Google for public LinkedIn profiles at the company (`site:linkedin.com/in`) and picks a current employee on the team closest to the role (no LinkedIn login or scraping). The profile must name the company in full ("Ethereal Labs", not just "Ethereal"). Former employees ("ex-Acme") and interns are skipped; recruiters are a fallback,
 4. works out the work email from the company's format (found by searching for published addresses at that domain; `first.last@` when unknown),
 5. checks the address if an email check key is set (below),
-6. also reads the company's own website (home, careers, contact and about pages) and Google results for published addresses. If no person is found, or every guess would bounce, it sends an application to the company's careers/HR inbox (or hello@/info@) instead.
+6. also reads the company's own website (home, careers, contact and about pages) and Google results for published addresses. If no person is found, or every guess would bounce, it sends an application to the company's careers/HR inbox (careers@, hr@, jobs@...). General inboxes like contact@, info@, hello@ or support@ are never used.
+
+**Reposted jobs.** Job sites and fresher-job blogs often repost jobs under their own name (Google Jobs may show "Cisco Hiring 2026: Software Engineer" from "codingcircle"). Referly reads the real employer from the title or description ("Cisco Hiring...", "About Infosys:") and contacts that company. An address in a job board's description is only used if it's at the employer's own domain, so a blog's contact@ is never emailed. If the employer can't be worked out, you're asked for a contact.
+
+**Before sending.** Only a confirmed person (email check passed), a careers/HR inbox the employer publishes, or the address a recruiter put in their own post is emailed automatically. A guessed personal address is shown to you first, with the person's LinkedIn, to confirm or correct.
 
 Domain and format are cached per company. Each apply uses 1 to 3 SerpAPI searches.
 

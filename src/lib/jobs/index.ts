@@ -4,6 +4,7 @@ import { searchGoogleJobs } from "./serpapi";
 import { socialPostJobs } from "./posts";
 import { findEmails, pickApplyEmail } from "./emails";
 import { experienceFits } from "../experience";
+import { resolveEmployer } from "../employer";
 import { profileLevel } from "../profile-values";
 import { searchJSearch } from "./jsearch";
 import { scoreJob } from "./rank";
@@ -49,7 +50,15 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
   if (profile.remote_ok && !opts.light) tasks.push(searchJSearch(`${roles[0]} remote`, null, level));
 
   const results = await Promise.allSettled(tasks);
-  const all = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const all = results
+    .flatMap((r) => (r.status === "fulfilled" ? r.value : []))
+    .map((job) => {
+      // Job sites and blogs repost jobs under their own name ("codingcircle" for a Cisco job).
+      // Use the real employer so we contact the company that's hiring, not the blog.
+      const employer = resolveEmployer(job);
+      if (!employer.reposted || !employer.resolved || employer.name === job.company) return job;
+      return { ...job, company: employer.name, company_domain: null };
+    });
   // One message per failing source, so the user can see why a search came back empty.
   const warnings = [
     ...new Set(
@@ -78,7 +87,16 @@ export async function discoverJobs(profile: Profile, opts: DiscoverOptions = {})
   const jobs = [...byKey.values()]
     .filter((job) => experienceFits(job, level))
     // Job board descriptions sometimes say "email your resume to ..." too.
-    .map((job) => (job.apply_email ? job : { ...job, apply_email: pickApplyEmail(findEmails(job.description), job.company) }))
+    .map((job) => {
+      const social = job.source === "linkedin_post" || job.source === "x_post";
+      // Re-check every address against the (possibly corrected) employer.
+      const apply_email = pickApplyEmail(
+        job.apply_email ? [job.apply_email] : findEmails(job.description),
+        job.company,
+        { requireCompanyDomain: !social },
+      );
+      return { ...job, apply_email };
+    })
     .map((job) => ({ ...job, ...(({ score, reasons }) => ({ score, score_reasons: reasons }))(scoreJob(job, profile)) }))
     .sort((a, b) => b.score - a.score);
   return Object.assign(jobs, { warnings });

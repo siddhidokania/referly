@@ -6,7 +6,8 @@ import { getUser } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { findContact, hunterEnabled, type Contact } from "@/lib/contacts";
 import { freeFinderEnabled } from "@/lib/referrer";
-import { verifierName } from "@/lib/verify-email";
+import { resolveEmployer } from "@/lib/employer";
+import { isApplyEmailOk } from "@/lib/jobs/emails";
 import { writeApplicationEmail, writeReferralEmail } from "@/lib/ai";
 import { getUsage } from "@/lib/billing";
 import { loadResumeAttachment, resumeSignedLink, sendApplication } from "@/lib/apply";
@@ -40,12 +41,26 @@ export async function POST(req: Request) {
   if (!input.success) return NextResponse.json({ error: "Bad request" }, { status: 400 });
   const { jobId, autoSend, contactEmail, contactName, contactPosition } = input.data;
 
-  const [{ data: job }, { data: profile }, usage] = await Promise.all([
-    supabase.from("jobs").select("*").eq("id", jobId).single<Job>(),
+  const [{ data: listed }, { data: profile }, usage] = await Promise.all([
+    supabase.from("jobs").select("*").eq("id", jobId).single<Job>().then((r) => ({ data: r.data })),
     getProfile(user.id).then((data) => ({ data })),
     getUsage(supabase, user.id),
   ]);
-  if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+  if (!listed) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+
+  // Job sites and blogs repost other companies' jobs under their own name. Work with the
+  // real employer, and never contact the blog (its apply link, domain or contact@ address).
+  const employer = resolveEmployer(listed);
+  const social = listed.source === "linkedin_post" || listed.source === "x_post";
+  const job: Job = {
+    ...listed,
+    company: employer.name,
+    company_domain: employer.reposted ? null : listed.company_domain,
+    apply_url: listed.apply_url,
+    apply_email:
+      listed.apply_email && isApplyEmailOk(listed.apply_email, employer.name, !social) ? listed.apply_email : null,
+  };
+  const findFor = employer.reposted ? { ...job, apply_url: null } : job;
   if (!profile?.parsed) return NextResponse.json({ error: "Upload your resume first." }, { status: 400 });
   if (autoSend && !usage.canSend) return NextResponse.json({ error: usage.reason, code: "limit" }, { status: 402 });
 
@@ -101,16 +116,18 @@ export async function POST(req: Request) {
       ? Promise.resolve(manualContact(contactEmail, contactName, contactPosition))
       : direct
         ? Promise.resolve(direct)
-        : findContact(job);
+        : employer.reposted && !employer.resolved
+          ? Promise.resolve(null)
+          : findContact(findFor);
 
     const [found, form, attachment] = await Promise.all([
       contactStep,
       formStep,
       loadResumeAttachment(profile.resume_path, profile.full_name),
     ]);
-    // A guessed personal address that couldn't be checked is never sent automatically.
+    // A guessed personal address (not confirmed by an email check) is never sent automatically.
     // The user sees who we found and the guess, and can confirm or correct it.
-    const unverified = found && found.guessed && !found.inbox && !verifierName() ? found : null;
+    const unverified = found && found.guessed && !found.inbox ? found : null;
     const contact = unverified ? null : found;
 
     if (contact) emit("writing", { contact: contact.first_name ? [contact.first_name, contact.last_name].filter(Boolean).join(" ") : contact.email });
@@ -161,8 +178,10 @@ export async function POST(req: Request) {
                 linkedin: unverified.linkedin_url ?? null,
               }
             : null,
-          error: unverified
-            ? `We found ${[unverified.first_name, unverified.last_name].filter(Boolean).join(" ")}${unverified.position ? ` (${unverified.position})` : ""} at ${job.company}, but their email is only a guess and couldn't be checked, so it wasn't sent. Check it below, or add an email check key (see README) so Referly can verify addresses itself.`
+          error: employer.reposted && !employer.resolved && !unverified
+            ? `This job was posted by ${employer.via}, a job site, and we couldn't tell which company is hiring. Open the job to see the employer, then add someone's email there.`
+            : unverified
+            ? `We found ${[unverified.first_name, unverified.last_name].filter(Boolean).join(" ")}${unverified.position ? ` (${unverified.position})` : ""} at ${job.company}, but their email is only a guess and couldn't be confirmed, so it wasn't sent. Check it below (their LinkedIn is linked), or add an email check key (see README) so Referly can confirm addresses itself.`
             : !freeFinderEnabled() && !hunterEnabled()
             ? `Add the email of someone at ${job.company} to ask for a referral (set SERPAPI_KEY to find people automatically).`
             : `We couldn't find anyone at ${job.company} to email. Add someone's email to send the referral request.`,
